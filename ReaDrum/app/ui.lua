@@ -2,6 +2,7 @@
 local state = require("ReaDrum.app.state")
 local model = require("ReaDrum.core.model")
 local theme = require("ReaDrum.app.theme")
+local ui_scale = require("ReaDrum.app.ui_scale")
 local eula = require("ReaDrum.app.eula")
 local groove = require("ReaDrum.core.groove")
 local envelope = require("ReaDrum.core.envelope")
@@ -214,8 +215,11 @@ function UI.new(host, app)
   app.audition_notes=saved_audition~="0"
   app.max_outputs=max_outputs
   local theme_state=theme.new(host);theme.apply(theme_state,C)
+  local scale_supported=ui_scale.supported(host)
   local self=setmetatable({
     host=host, app=app, ctx=host.ImGui_CreateContext("ReaDrumXT", flags), open=true,
+    native_host=host, scale_supported=scale_supported,
+    gui_scale_percent=scale_supported and ui_scale.read(host) or ui_scale.DEFAULT,
     property=1, info_open=false, info_tab="variations", parameter_open=false, editor_mode="properties", lane_toolbar_open=true, inspector_open=true, parameter_height=190, main_view="sequencer",
     inspector_mode="pads", edit_focus="steps", multi_select=false, pad_pitch_mode="transpose",
     selected_pads={}, pad_flash_until={}, pad_trigger_tokens=false, mixer_clip_until={}, mixer_meter_hold={}, mixer_meter_time={}, engine_trigger_token=false, waveform_cache={}, waveform_duration={}, waveform_queue={}, waveform_queue_set={}, waveform_jobs={}, waveform_failures={}, live_pad_controls_pending=false, next_live_control_sync=0, next_live_runtime_sync=0, audition_due=false, audition_token=0, audition_release_token=0, paint_active=false, paint_value=false, paint_button=0, paint_lane=false, paint_last_step=false, paint_accent=false, paint_clear=false,
@@ -1597,11 +1601,22 @@ function UI:top_toolbar()
     app:set_pad_track_color_sync(false)
   end
   local toolbar_width=r.ImGui_GetContentRegionAvail(c)
+  local toolbar_left=r.ImGui_GetCursorScreenPos(c)
+  local wrapped=false
   local function tight(spacing) r.ImGui_SameLine(c,0,spacing or 3) end
   local row_y=r.ImGui_GetCursorPosY(c)
   local function icon_y() r.ImGui_SetCursorPosY(c,row_y+1) end
   local function field_y() r.ImGui_SetCursorPosY(c,row_y+4) end
-  local function divider()
+  local function wrap_toolbar(next_width)
+    if next_width and r.ImGui_GetItemRectMax(c)-toolbar_left+next_width>toolbar_width then
+      row_y=r.ImGui_GetCursorPosY(c)
+      wrapped=true
+      return true
+    end
+    return false
+  end
+  local function divider(next_width)
+    if wrap_toolbar(next_width) then return end
     r.ImGui_SameLine(c,0,7)
     icon_y()
     local x,y=r.ImGui_GetCursorScreenPos(c)
@@ -1660,7 +1675,7 @@ function UI:top_toolbar()
     local hosted=app.rack.playback_mode~="continuous"
     tight();icon_y();if toolbar_tab("host","HOST",52,hosted,hosted and "Host playback is active: REAPER MIDI/items trigger pads; live pattern playback is disabled." or "Enable host playback so REAPER MIDI/items trigger pads without live pattern playback.") then app:set_playback_mode(hosted and "continuous" or "events") end
     local lane=app:lane()
-    divider()
+    divider(365)
     field_y();r.ImGui_TextDisabled(c,"GLOBAL")
     tight(5);icon_y();self:icon_button("##stepsicon","steps",nil,26,30,false,C.muted,true)
     tight(1);field_y();local changed,value=self:wheel_box("globalsteps",lane.step_count,1,64,1,"%d",40,true,"Variation steps — mouse wheel",16)
@@ -1694,7 +1709,8 @@ function UI:top_toolbar()
     if self:button(groove_label.."##groove_select",78,30,selected_groove and C.selected or nil) then r.ImGui_OpenPopup(c,"##groove_browser") end
     self:tooltip("Groove: "..groove_name.."\nSingle-click previews; double-click applies")
     self:groove_browser()
-    tight(3);field_y();changed,value=self:wheel_box("accentmultiplier",app.rack.accent_multiplier or 130,100,200,1,"A %d%%",56,true,"Accent multiplier — mouse wheel",130)
+    if not wrap_toolbar(280) then tight(3) end
+    field_y();changed,value=self:wheel_box("accentmultiplier",app.rack.accent_multiplier or 130,100,200,1,"A %d%%",56,true,"Accent multiplier — mouse wheel",130)
     if changed then app.rack.accent_multiplier=value;app:mark_dirty(false) end
     tight(3);field_y();changed,value=self:wheel_box("globalgate",app.rack.global_gate_scale or 100,0,200,1,"G %d%%",56,true,"Global Gate scale — mouse wheel",100)
     if changed then app.rack.global_gate_scale=value;app:reset_dispatcher_schedule();app:mark_dirty(false) end
@@ -1709,7 +1725,7 @@ function UI:top_toolbar()
       app.rack.accentuator.enabled=true;app:mark_dirty(false);r.ImGui_OpenPopup(c,"##accentuator_popup")
     end
     self:gain_lfo_popup()
-    divider()
+    divider(88)
     if self:icon_button("##toolbar_utilities","more","More: Save, Load and Preferences",32,30,false) then r.ImGui_OpenPopup(c,"##toolbar_utilities_popup") end
     local open_preferences=false
     if r.ImGui_BeginPopup(c,"##toolbar_utilities_popup") then
@@ -1781,6 +1797,7 @@ function UI:top_toolbar()
         end
         if r.ImGui_BeginTabItem(c,"Appearance")then
           self.preferences_tab="appearance"
+          self:gui_scale_settings()
           self:theme_settings();r.ImGui_EndTabItem(c)
         end
         r.ImGui_EndTabBar(c)
@@ -1789,9 +1806,30 @@ function UI:top_toolbar()
     end
     r.ImGui_EndGroup(c)
     local middle_x1=r.ImGui_GetItemRectMin(c);local middle_x2=r.ImGui_GetItemRectMax(c)
-    self.toolbar_middle_width=math.max(1,middle_x2-middle_x1)
+    if not wrapped then self.toolbar_middle_width=math.max(1,middle_x2-middle_x1) end
     r.ImGui_SameLine(c,toolbar_width-34);r.ImGui_SetCursorPosY(c,row_y)
     if self:icon_button("##togglepads","pads","Pad inspector",34,32,self.inspector_open) then self.inspector_open=not self.inspector_open end
+  r.ImGui_Separator(c)
+end
+
+function UI:gui_scale_settings()
+  local r,c=self.host,self.ctx
+  if self.scale_supported then
+    r.ImGui_SetNextItemWidth(c,100)
+    if r.ImGui_BeginCombo(c,"GUI scale",self.gui_scale_percent.."%") then
+      for percent=ui_scale.MIN_PERCENT,ui_scale.MAX_PERCENT,ui_scale.PERCENT_STEP do
+        local selected=self.gui_scale_percent==percent
+        if r.ImGui_Selectable(c,percent.."%",selected) then
+          self.gui_scale_percent=percent
+          r.SetExtState("ReaDrum5k","gui_scale_percent",tostring(percent),true)
+        end
+        if selected then r.ImGui_SetItemDefaultFocus(c) end
+      end
+      r.ImGui_EndCombo(c)
+    end
+  else
+    r.ImGui_TextDisabled(c,"GUI scaling requires ReaImGui 0.10 or later.")
+  end
   r.ImGui_Separator(c)
 end
 
@@ -4625,7 +4663,18 @@ function UI:project_save_dialog_open()
   return false
 end
 
+function UI:begin_scaled_frame()
+  local factor=self.gui_scale_percent/100
+  if self.gui_scale_factor~=factor then
+    self.host=ui_scale.host(self.native_host,factor)
+    self.gui_scale_factor=factor
+  end
+  ui_scale.push(self.native_host,self.ctx,factor)
+  return factor
+end
+
 function UI:frame()
+  local factor=self:begin_scaled_frame()
   local r,c=self.host,self.ctx
   -- Mouse-wheel edits are complete transactions even though ImGui may keep
   -- the hovered slider active until the next click. Allow their dirty state
@@ -4640,6 +4689,7 @@ function UI:frame()
     visible,self.open=r.ImGui_Begin(c,"ReaDrumXT",self.open,r.ImGui_WindowFlags_NoCollapse())
     if visible then r.ImGui_TextDisabled(c,"REAPER is saving project media…") end
     r.ImGui_End(c)
+    ui_scale.pop(self.native_host,c,factor)
     return self.open
   end
   local now=r.time_precise()
@@ -4778,6 +4828,7 @@ function UI:frame()
   self:midi_mapping_window()
   r.ImGui_PopStyleVar(c,6)
   r.ImGui_PopStyleColor(c,19)
+  ui_scale.pop(self.native_host,c,factor)
   self:process_pending_pad_drop()
   self:process_pending_diagnostic()
   self:flush_audition(not self.open)
@@ -4841,12 +4892,14 @@ function UI:frame()
 end
 
 function UI:loading_frame()
+  local factor=self:begin_scaled_frame()
   local r,c=self.host,self.ctx
   r.ImGui_SetNextWindowSize(c,1480,820,r.ImGui_Cond_FirstUseEver())
   local visible
   visible,self.open=r.ImGui_Begin(c,"ReaDrumXT",self.open,r.ImGui_WindowFlags_NoCollapse())
   if visible then r.ImGui_TextDisabled(c,"Loading ReaDrumXT project state…") end
   r.ImGui_End(c)
+  ui_scale.pop(self.native_host,c,factor)
   return self.open
 end
 

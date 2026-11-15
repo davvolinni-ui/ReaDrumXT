@@ -1,11 +1,10 @@
 -- @description ReaDrumXT - Drum Sampler and Polymetric Step Sequencer
--- @version 0.1.16
+-- @version 0.1.17
 -- @author davvolinni-ui
 -- @changelog
---   Adds MIDI controller mapping presets, per-pad and bank MIDI Learn, and a remembered default for new projects.
---   Preserves project mappings independently of preset and default changes.
---   Adds editable pad names in context menus and optional output naming from loaded pads.
---   Adds bank pad routing to outputs 1-16 while preserving other banks and output settings.
+--   Adds GUI scaling from 50% to 200% in 5% steps under Preferences > Appearance.
+--   Applies scale changes immediately and remembers the choice across launches.
+--   GUI scaling requires ReaImGui 0.10 or later.
 -- @link
 --   Support https://forum.cockos.com/showthread.php?t=310870
 --   Repository https://github.com/davvolinni-ui/ReaDrumXT
