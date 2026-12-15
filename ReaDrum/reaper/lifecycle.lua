@@ -475,7 +475,7 @@ function M.reconcile(adapter, rack, options)
         end
       end
       report.bank_tracks=bank_tracks
-      report.sampler_cache,report.sampler_engine=sampler_engine.reconcile(adapter.host,sequencer,rack,options.sampler_cache,bank_tracks)
+      report.sampler_cache,report.sampler_engine=sampler_engine.reconcile(adapter.host,sequencer,rack,options.sampler_cache,bank_tracks,options.pad_ids)
       report.changed=true
     else for _, pad in ipairs(rack.pads) do
       local requested=not options.pad_ids or options.pad_ids[pad.id]

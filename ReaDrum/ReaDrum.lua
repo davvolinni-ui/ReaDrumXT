@@ -1,10 +1,10 @@
 -- @description ReaDrumXT - Drum Sampler and Polymetric Step Sequencer
--- @version 0.1.17
+-- @version 0.1.18
 -- @author davvolinni-ui
 -- @changelog
---   Adds GUI scaling from 50% to 200% in 5% steps under Preferences > Appearance.
---   Applies scale changes immediately and remembers the choice across launches.
---   GUI scaling requires ReaImGui 0.10 or later.
+--   Speeds up loading existing kits and saves smaller kits. Newly saved kits require v0.1.18 or later.
+--   Restores the saved bank and variation and fixes variation switching during playback.
+--   Limits failed retries, keeps other pads loading and reports kit errors.
 -- @link
 --   Support https://forum.cockos.com/showthread.php?t=310870
 --   Repository https://github.com/davvolinni-ui/ReaDrumXT

@@ -196,7 +196,14 @@ function M.remove_send_fx(host,track)
   return removed
 end
 
-function M.reconcile(host, track, rack, previous, bank_tracks)
+local function request_sample(host,entry,now)
+  entry.token=bank.load(host,entry.bank-1,entry.slot-1,entry.path,entry.namespace)
+  entry.ready=false
+  entry.requested_at=now
+  entry.retry_at,entry.load_failed,entry.retries=nil,nil,0
+end
+
+function M.reconcile(host, track, rack, previous, bank_tracks, pad_ids)
   previous = previous or {}
   host.SetMediaTrackInfo_Value(track, "I_NCHAN", 96)
   M.ensure_dispatcher(host, track)
@@ -291,11 +298,11 @@ function M.reconcile(host, track, rack, previous, bank_tracks)
       entry.controls=M.controls_from_pad(pad,pair,entry.slot-1,audible)
       bank.publish_controls(host,location.bank-1,location.slot-1,entry.controls,namespace)
       report.controls = report.controls + 1
-      if entry.needs_load then
-        entry.token=bank.load(host, entry.bank - 1, entry.slot - 1, path,namespace)
+      local retry=(entry.load_failed or entry.retry_at) and (not pad_ids or pad_ids[pad.id])
+      if entry.needs_load or retry then
+        request_sample(host,entry,host.time_precise and host.time_precise() or 0)
         entry.signature=table.concat({path,entry.bank,entry.slot},"\0")
         entry.needs_load=nil
-        entry.requested_at=host.time_precise and host.time_precise() or 0
         report.loads = report.loads + 1
       end
     end
@@ -319,9 +326,15 @@ function M.reconcile(host, track, rack, previous, bank_tracks)
   return next_cache, report
 end
 
+-- Keep the cursor outside the pad map. A stalled bank must not monopolize
+-- the per-frame status budget while later pads have already decoded.
+local poll_cursor=setmetatable({},{__mode="k"})
+
 function M.poll(host, track, cache, limit)
   limit=limit or 4
   local checked,ready,failed,lost_tracks=0,0,0,0
+  local now=host.time_precise and host.time_precise() or 0
+  local pending,failed_pad={}
   local rebound={}
   local playing=host.GetPlayState and ((host.GetPlayState() or 0)&1)~=0
   for pad_id,entry in pairs(cache or {}) do
@@ -339,8 +352,7 @@ function M.poll(host, track, cache, limit)
             occupied[candidate.slot]=true
             logical_occupied[candidate.logical_slot]=true
             if candidate.controls then bank.publish_controls(host,candidate.bank-1,candidate.logical_slot-1,candidate.controls,candidate.namespace) end
-            candidate.token=bank.load(host,candidate.bank-1,candidate.slot-1,candidate.path,candidate.namespace)
-            candidate.ready=false;candidate.requested_at=host.time_precise and host.time_precise() or 0
+            request_sample(host,candidate,now)
           end
         end
         for slot=1,16 do
@@ -363,46 +375,52 @@ function M.poll(host, track, cache, limit)
       -- metadata so a recompile/rebind cannot leave a pad permanently silent.
       local live=bank.live(host,entry.bank-1,entry.slot-1,entry.namespace)
       if live.frames<=0 or live.generation~=(entry.token or 0) then
-        local now=host.time_precise and host.time_precise() or 0
         entry.live_missing_at=entry.live_missing_at or now
         if not playing and now-entry.live_missing_at>=0.75 then
-          entry.ready=false
           entry.live_missing_at=nil
-          entry.token=bank.load(host,entry.bank-1,entry.slot-1,entry.path,entry.namespace)
-          entry.requested_at=now
+          request_sample(host,entry,now)
         end
       else
         entry.live_missing_at=nil
       end
-    elseif type(entry)=="table" and checked<limit then
-      checked=checked+1
-      -- A newly inserted JSFX compiles asynchronously. REAPER can restore its
-      -- default sliders after the first synchronous parameter write, so bind
-      -- the mailbox again while its initial sample request is outstanding.
-      if bank_track and not rebound[entry.bank] then
-        -- Polling is read-mostly.  Do not issue TrackFX_Show every frame while
-        -- a large kit is decoding; native FX-window commands make REAPER's
-        -- menu bar visibly repaint and add avoidable main-thread work.
-        M.ensure_bank(host,bank_track,entry.bank-1,entry.namespace,false)
-        rebound[entry.bank]=true
-      end
+    elseif type(entry)=="table" and not entry.load_failed and now>=(entry.retry_at or 0) then
+      pending[#pending+1]=entry
+    end
+  end
+  if #pending>0 then
+    local cursor=poll_cursor[cache] or 0
+    checked=math.min(limit,#pending)
+    for offset=0,checked-1 do
+      local entry=pending[(cursor+offset)%#pending+1]
       local status=bank.status(host,entry.bank-1,entry.slot-1,entry.namespace)
       local live=bank.live(host,entry.bank-1,entry.slot-1,entry.namespace)
       if status.token==entry.token and status.code==1 and status.frames>0 and live.generation==entry.token and live.frames>0 then
         entry.ready=true;entry.frames=status.frames;entry.channels=status.channels;ready=ready+1
       elseif status.token==entry.token and status.code==1 and status.frames>0 then
         -- Decode completed; wait for the audio thread to atomically commit it.
-      elseif status.token==entry.token and status.code<0 then
-        failed=failed+1
-        entry.token=bank.load(host,entry.bank-1,entry.slot-1,entry.path,entry.namespace)
-        entry.requested_at=host.time_precise and host.time_precise() or 0
-      elseif host.time_precise and host.time_precise()-(entry.requested_at or 0)>2 then
-        entry.token=bank.load(host,entry.bank-1,entry.slot-1,entry.path,entry.namespace)
-        entry.requested_at=host.time_precise()
+      else
+        local rejected=status.token==entry.token and status.code<0
+        -- Preserve tokens for slow decodes still in the mailbox.
+        local lost=now-(entry.requested_at or 0)>2 and
+          not bank.has_load_request(host,entry.bank-1,entry.slot-1,entry.token,entry.namespace)
+        local retries=entry.retries or 0
+        if rejected or lost then
+          if retries>=3 then
+            entry.load_failed=true
+            failed_pad=(entry.bank-1)*16+(entry.logical_slot or entry.slot)
+            failed=failed+1
+          elseif rejected and not entry.retry_at then
+            entry.retry_at=now+2^retries
+          else
+            request_sample(host,entry,now)
+            entry.retries=retries+1
+          end
+        end
       end
     end
+    poll_cursor[cache]=(cursor+checked)%#pending
   end
-  return {checked=checked,ready=ready,failed=failed,lost_tracks=lost_tracks}
+  return {checked=checked,ready=ready,failed=failed,failed_pad=failed_pad,lost_tracks=lost_tracks}
 end
 
 local function pad_publication(rack,pad,cache_entry,audible)

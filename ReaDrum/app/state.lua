@@ -27,19 +27,71 @@ local function compact_value(value,tick)
   end
   return out
 end
-local function expand_value(value)
+local function expand_value(value,arrays)
   if type(value)~="table"then return value end
-  for key,child in pairs(value)do value[key]=expand_value(child)end
+  for key,child in pairs(value)do value[key]=expand_value(child,arrays)end
   if value.type=="Lane"and value._sparse_steps then
-    local sparse=value.steps or{};value.steps={}
+    assert(value._sparse_steps==true,"Invalid sparse lane marker")
+    assert(math.tointeger(value.step_count) and value.step_count>=1 and value.step_count<=4096,"Invalid sparse lane length")
+    local sparse=assert(value.steps,"Missing sparse steps")
+    -- JSON objects and arrays both become Lua tables. Only an actual array
+    -- may represent steps, including an empty lane.
+    assert(type(sparse)=="table" and (not arrays or arrays[sparse]),"Expected a sparse step array")
+    value.steps={}
     for index=1,value.step_count do value.steps[index]=model.new_step()end
-    for _,entry in ipairs(sparse)do if entry.index>=1 and entry.index<=value.step_count then value.steps[entry.index]=entry.step end end
+    local seen={}
+    for _,entry in ipairs(sparse) do
+      local index=entry.index
+      assert(math.tointeger(index) and index>=1 and index<=value.step_count and not seen[index],"Invalid sparse step index")
+      seen[index]=true
+      value.steps[index]=assert(entry.step,"Missing step data")
+    end
     value._sparse_steps=nil
   end
   return value
 end
 function M.compact(rack)local result=compact_value(rack);result._readrum_sparse_state=1;return result end
-function M.expand(rack)rack._readrum_sparse_state=nil;return expand_value(rack)end
+function M.expand(rack,arrays)rack._readrum_sparse_state=nil;return expand_value(rack,arrays)end
+
+local function decode_payload(raw)
+  local arrays={}
+  local rack=json.decode(raw,arrays)
+  assert(type(rack)=="table","Expected a saved rack")
+  if rack._readrum_sparse_state then
+    assert(rack._readrum_sparse_state==1,"Unsupported rack format")
+    M.expand(rack,arrays)
+  end
+  return rack
+end
+
+local function validate_editor_rack(rack)
+  local valid,why=model.validate_rack(rack)
+  assert(valid,why)
+  assert(#rack.patterns>0,"A kit needs at least one pattern")
+  assert(#rack.pads>0,"A kit needs at least one pad")
+  for _,pattern in ipairs(rack.patterns) do
+    assert(#pattern.variations>0,"A pattern needs at least one variation")
+    for _,variation in ipairs(pattern.variations) do
+      assert(#variation.lanes==#rack.pads,"Missing pad lanes in variation")
+    end
+  end
+  local pattern=rack.patterns[rack.selected_pattern or 1]
+  assert(pattern and pattern.variations[rack.selected_variation or 1],"Invalid saved pattern or variation")
+  assert((rack.selected_bank-1)*16<#rack.pads,"Invalid saved bank")
+  return rack
+end
+
+function M.encode_kit(rack)
+  local kit=M.compact(rack)
+  -- Project checkpoints store relative paths. Standalone kits also need
+  -- the working path when opened from a different project.
+  for index,pad in ipairs(rack.pads) do kit.pads[index].sample=pad.sample end
+  return json.encode(kit)
+end
+
+function M.decode_kit(raw)
+  return validate_editor_rack(decode_payload(raw))
+end
 
 function M.begin_compact(rack,budget)
   budget=math.max(8,math.floor(budget or 128))
@@ -211,9 +263,7 @@ function M.new_variation(pads, name, source, prefix)
 end
 
 local function decode_rack(payload)
-  local rack=json.decode(payload)
-  assert(type(rack)=="table","Project state must contain a rack")
-  if rack._readrum_sparse_state then rack=M.expand(rack) end
+  local rack=decode_payload(payload)
   -- Logical outputs are independent of sampler bank locations. Older RS5K
   -- projects implicitly used the main output, so upgrade them losslessly.
   if type(rack.outputs)~="table" or #rack.outputs==0 then
@@ -294,9 +344,7 @@ local function decode_rack(payload)
     if step.cut==nil then step.cut=false end
     if step.slide==nil then step.slide=false end
   end end end end
-  local valid, failure = model.validate_rack(rack)
-  assert(valid,"Project state is invalid: "..tostring(failure))
-  return rack
+  return validate_editor_rack(rack)
 end
 
 function M.load(host,project)

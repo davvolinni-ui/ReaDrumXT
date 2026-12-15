@@ -233,6 +233,13 @@ function M.clear(host, bank, slot, namespace)
   return command(host, bank, slot, 2, "",namespace)
 end
 
+function M.has_load_request(host, bank, slot, token, namespace)
+  attach(host)
+  local address = base(bank,namespace) + integer(slot, "slot", 0, 15) * M.COMMAND_STRIDE
+  return host.gmem_read(address) == M.MAGIC and host.gmem_read(address + 2) == token
+    and host.gmem_read(address + 3) == 1
+end
+
 function M.status(host, bank, slot, namespace)
   attach(host)
   slot = integer(slot or 0, "slot", 0, 15)

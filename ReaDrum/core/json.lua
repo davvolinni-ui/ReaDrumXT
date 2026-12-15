@@ -113,7 +113,7 @@ function M.step_encode(task)
   return false
 end
 
-local function decoder(source)
+local function decoder(source, arrays)
   local position, length = 1, #source
   local function skip() while position <= length and source:sub(position, position):match("%s") do position = position + 1 end end
   local parse
@@ -142,9 +142,12 @@ local function decoder(source)
   end
   local function array_value()
     position = position + 1; skip(); local result = {}
+    if arrays then arrays[result]=true end
     if source:sub(position, position) == "]" then position = position + 1; return result end
     while true do
-      result[#result + 1] = parse(); skip()
+      local item=parse()
+      if arrays then assert(item~=nil,"Missing JSON array element") end
+      result[#result + 1] = item; skip()
       local char = source:sub(position, position)
       if char == "]" then position = position + 1; return result end
       assert(char == ",", "expected ',' in JSON array"); position = position + 1
@@ -167,11 +170,11 @@ local function decoder(source)
     if char == '"' then return string_value() end
     if char == "[" then return array_value() end
     if char == "{" then return object_value() end
-    local tail = source:sub(position)
-    if tail:sub(1, 4) == "true" then position = position + 4; return true end
-    if tail:sub(1, 5) == "false" then position = position + 5; return false end
-    if tail:sub(1, 4) == "null" then position = position + 4; return nil end
-    local token = tail:match("^-?%d+%.?%d*[eE]?[+-]?%d*")
+    -- Copying the entire remaining input per scalar makes large kits quadratic.
+    if char == "t" and source:sub(position, position + 3) == "true" then position = position + 4; return true end
+    if char == "f" and source:sub(position, position + 4) == "false" then position = position + 5; return false end
+    if char == "n" and source:sub(position, position + 3) == "null" then position = position + 4; return nil end
+    local token = source:match("^-?%d+%.?%d*[eE]?[+-]?%d*", position)
     assert(token and token ~= "", "invalid JSON value at byte " .. position)
     local number = tonumber(token); assert(number, "invalid JSON number")
     position = position + #token; return number
@@ -180,9 +183,9 @@ local function decoder(source)
   return result
 end
 
-function M.decode(source)
+function M.decode(source, arrays)
   assert(type(source) == "string", "JSON source must be a string")
-  return decoder(source)
+  return decoder(source, arrays)
 end
 
 return M

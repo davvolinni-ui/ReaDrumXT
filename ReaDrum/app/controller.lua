@@ -173,6 +173,7 @@ function Controller.new(host, project)
 end
 
 function Controller:verify_startup_sync(now)
+  if self.flush_failures then return false end
   local sync=self.startup_sync
   if not sync then return true end
   now=now or self.host.time_precise()
@@ -200,6 +201,7 @@ function Controller:verify_startup_sync(now)
 end
 
 function Controller:verify_runtime_rate(now)
+  if self.flush_failures then return false end
   -- Startup owns its bounded retries; do not race it with another publisher.
   if self.startup_sync then return false end
   now=now or self.host.time_precise()
@@ -276,9 +278,24 @@ function Controller:active_variation_number()
   return 1
 end
 
+local function restore_selection(app,preserve_pad)
+  local rack=app.rack
+  app.pattern_index=rack.selected_pattern or 1
+  app.variation_index=rack.selected_variation or 1
+  local first=(rack.selected_bank-1)*16+1
+  if not preserve_pad or app.selected_pad<first or app.selected_pad>=first+16 or not rack.pads[app.selected_pad] then
+    app.selected_pad=first
+    app.selected_step=1
+  else
+    app.selected_step=math.min(app.selected_step,app:lane().step_count)
+  end
+  app.engine_active_variation=app:active_variation_number()
+  app.restore_variation=true
+end
+
 function Controller:sync_engine_variation(track,fx)
   local playing=(self.host.GetPlayState()&1)~=0
-  if not playing then self.engine_active_variation=self:active_variation_number();return self.engine_active_variation end
+  if not playing or self.restore_variation then self.engine_active_variation=self:active_variation_number();return self.engine_active_variation end
   track=track or self:find_track("sequencer");if not track or not self.host.TrackFX_GetParam then return self.engine_active_variation end
   fx=fx or self:dispatcher(track)
   if not self.has_published or math.floor((self.host.TrackFX_GetParam(track,fx,34) or 0)+.5)~=self.revision then
@@ -775,6 +792,12 @@ function Controller:publish()
   local playback=self.rack.playback_mode=="rendered" and 0 or (self.rack.playback_mode=="events" and 2 or 1)
   self.host.TrackFX_SetParam(track,fx,66,playback)
   assert(accepted, type(analysis) == "table" and table.concat(analysis.reasons or {}, "; ") or tostring(analysis))
+  if self.restore_variation then
+    -- The running dispatcher preserves its old selection across commits.
+    -- Request the new selection only once its variation table is published.
+    if (self.host.GetPlayState()&1)~=0 then self:request_engine_variation() end
+    self.restore_variation=nil
+  end
   self.has_published=true
   self.status = "Engine revision " .. image.revision .. " published"
 end
@@ -851,6 +874,7 @@ function Controller:process_publish(budget)
 end
 
 function Controller:mark_dirty(structural,publish)
+  self.flush_failures=nil
   if self.ui_invalidate then self.ui_invalidate() end
   local new_burst=not self.dirty
   if new_burst and not self.history_lock and self.last_committed and not self.checkpoint_task then
@@ -976,6 +1000,9 @@ function Controller:sync_pending_pad_controls()
 end
 
 function Controller:poll_sampler_loads(limit)
+  if self.flush_failures and self.structural_dirty then
+    return {checked=0,ready=0,failed=0,lost_tracks=0}
+  end
   -- Track deletion is not kit deletion. The project model remains
   -- authoritative, so reconstruct any missing native engine objects before
   -- polling cached pointers or publishing into their FX instances.
@@ -1021,7 +1048,9 @@ function Controller:poll_sampler_loads(limit)
     end
   end
   result.controls_repaired=repaired
-  if result.failed>0 then self.status="Retrying a sample that failed to decode" end
+  if result.failed_pad and not self.flush_failures then
+    self.status="Sample unavailable on pad "..result.failed_pad..". Check the file and reload the sample."
+  end
   return result
 end
 
@@ -1098,6 +1127,7 @@ function Controller:flush(force,options)
   options=options or {}
   if self.history_delete_empty_tracks then options.delete_empty_tracks=true end
   if not self.dirty or (not force and self.host.time_precise() < self.due) then return false end
+  force=force or self.retry_forced_flush
   local ok, failure = xpcall(function()
     if force then model.assert_valid(self.rack) end
     if self.structural_dirty then
@@ -1108,6 +1138,7 @@ function Controller:flush(force,options)
       self.bank_tracks=report.bank_tracks or self.bank_tracks
       self:invalidate_track_cache()
       self:sync_pad_track_names(filter)
+      self.structural_dirty=false
     end
     local stage_started=self.host.time_precise()
     self:sync_pending_pad_controls()
@@ -1122,6 +1153,7 @@ function Controller:flush(force,options)
       -- not need to reach the audio thread.
       self.publish_task=nil;self.publish_build_task=nil;self.publish_awaiting_revision=nil;self:publish()
       self:probe("flush publish build",stage_started)
+      self.publish_dirty=false
     end
     self.state_save_task=nil
     if force then
@@ -1135,13 +1167,21 @@ function Controller:flush(force,options)
     end
   end, debug.traceback)
   if ok then
+    if self.flush_failures and self.status:match("^ERROR:") then self.status="Project state updated" end
+    self.flush_failures,self.retry_forced_flush=nil,nil
     self.dirty, self.structural_dirty, self.publish_dirty = false, false, false;self.structural_pad_ids={};self.history_delete_empty_tracks=false
     if force then
       local checkpoint_started=self.host.time_precise();self.last_committed=state.compact(self.rack);self.last_committed_generation=self.state_generation;self.checkpoint_task=nil;self:probe("undo checkpoint",checkpoint_started)
     else
       self.checkpoint_task={generation=self.state_generation,work=state.begin_compact(self.rack,128)}
     end
-  else self.status = "ERROR: " .. tostring(failure) end
+  else
+    self.flush_failures=(self.flush_failures or 0)+1
+    self.retry_forced_flush=force
+    -- Keep unsaved edits available for the next edit or explicit save.
+    self.due=self.flush_failures<=3 and self.host.time_precise()+2^(self.flush_failures-1) or math.huge
+    self.status="ERROR: "..tostring(failure)
+  end
   return ok, failure
 end
 
@@ -1484,7 +1524,14 @@ function Controller:save_kit()
   if self.host.JS_Dialog_BrowseForSaveFile then local ok,value=self.host.JS_Dialog_BrowseForSaveFile("Save ReaDrum Kit","","ReaDrum Kit.readrum","ReaDrum Kit (*.readrum)\0*.readrum\0");if ok==1 then path=value end
   else local ok,value=self.host.GetUserInputs("Save ReaDrum Kit",1,"Full .readrum path:","ReaDrum Kit.readrum");if ok then path=value end end
   if not path or path==""then return end;if not path:lower():match("%.readrum$")then path=path..".readrum"end
-  local file,err=io.open(path,"wb");if not file then self.status="Could not save kit: "..tostring(err);return end;file:write(json.encode(self.rack));file:close();self.status="Kit saved"
+  local encoded,payload=pcall(state.encode_kit,self.rack)
+  if not encoded then self.status="Could not save kit: "..tostring(payload);return end
+  local file,err=io.open(path,"wb")
+  if not file then self.status="Could not save kit: "..tostring(err);return end
+  local written,write_error=file:write(payload)
+  local closed,close_error=file:close()
+  if not written or not closed then self.status="Could not save kit: "..tostring(write_error or close_error);return end
+  self.status="Kit saved"
 end
 function Controller:load_kit()
   -- GetUserFileNameForRead expects an extension list, not a Windows
@@ -1492,11 +1539,26 @@ function Controller:load_kit()
   -- construct a malformed filter that hides valid .readrum kits.
   local ok,path=self.host.GetUserFileNameForRead("Load ReaDrum Kit","",".readrum");if not ok or path==""then return end
   local file,err=io.open(path,"rb");if not file then self.status="Could not load kit: "..tostring(err);return end;local raw=file:read("*a");file:close()
-  local decoded;ok,decoded=pcall(json.decode,raw);if not ok then self.status="Invalid kit: "..tostring(decoded);return end;local valid,why=model.validate_rack(decoded);if not valid then self.status="Invalid kit: "..tostring(why);return end
+  local decoded
+  ok,decoded=pcall(state.decode_kit,raw)
+  if not ok then self.status="Invalid kit: "..tostring(decoded);return false end
   decoded.engine_namespace=self.rack.engine_namespace
   decoded.midi_mapping=self.rack.midi_mapping and midi_mapping.copy(self.rack.midi_mapping) or nil
-  for _,pad in ipairs(decoded.pads or {})do project_media.detach_foreign(pad.sample,project_media.directory(self.host,self.project))end
-  self.undo_stack[#self.undo_stack+1]=state.compact(self.rack);self.rack=decoded;self.pattern_index=1;self.variation_index=1;self.selected_pad=1;self.selected_step=1;self.dirty=true;self.structural_dirty=true;self.publish_dirty=true;self.variation_events_dirty=true;self.structural_pad_ids={};self.due=0;self:flush(true);self.status="Kit loaded"
+  local directory=project_media.directory(self.host,self.project)
+  for _,pad in ipairs(decoded.pads) do project_media.detach_foreign(pad.sample,directory) end
+  self.undo_stack[#self.undo_stack+1]=state.compact(self.rack)
+  if #self.undo_stack>32 then table.remove(self.undo_stack,1) end
+  self.redo_stack={}
+  self.rack=decoded
+  restore_selection(self,false)
+  self.structural_queue,self.structural_queue_set,self.structural_pad_ids,self.pending_pad_controls={},{},{},{}
+  self.state_save_task,self.checkpoint_task,self.state_pending=nil,nil,false
+  self.state_generation=(self.state_generation or 0)+1
+  self.dirty,self.structural_dirty,self.publish_dirty,self.variation_events_dirty=true,true,true,true
+  self.due,self.flush_failures=0,nil
+  local loaded,failure=self:flush(true)
+  if loaded then self.status="Kit loaded" end
+  return loaded,failure
 end
 
 function Controller:copy_steps(positions)
@@ -2668,8 +2730,7 @@ function Controller:restore_history(snapshot,target)
   for index,pad in ipairs(self.rack.pads or {}) do
     if pad.sample~=false and pad.sample~=nil then self.pending_pad_controls[index]=true end
   end
-  self.pattern_index=math.min(self.rack.selected_pattern or 1,#self.rack.patterns);self.variation_index=math.min(self.rack.selected_variation or 1,#self:pattern().variations)
-  self.selected_pad=math.min(self.selected_pad,#self.rack.pads);self.selected_step=math.min(self.selected_step,self:lane().step_count)
+  restore_selection(self,true)
   self.dirty=true;self.structural_dirty=next(structural_ids)~=nil;self.publish_dirty=true;self.variation_events_dirty=true;self.structural_pad_ids=structural_ids
   self.history_delete_empty_tracks=true;self.due=self.host.time_precise()+.01;self.history_lock=false
 end
