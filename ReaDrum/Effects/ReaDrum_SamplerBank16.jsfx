@@ -12,6 +12,247 @@ slider7:0<0,16777215,1>-Diagnostic voices started
 slider8:0<0,256,1>-Diagnostic active voices
 slider9:0<0,256,1>-Diagnostic active voice peak
 slider10:0<0,9007199254740991,1>-capture instance v1
+slider11:100<0,200,0.01>Slot 01 Gain (%)
+slider12:0<-100,100,0.01>Slot 01 Pan offset (%)
+slider13:0<-24,24,0.01>Slot 01 Pitch offset (st)
+slider14:100<0,200,0.01>Slot 02 Gain (%)
+slider15:0<-100,100,0.01>Slot 02 Pan offset (%)
+slider16:0<-24,24,0.01>Slot 02 Pitch offset (st)
+slider17:100<0,200,0.01>Slot 03 Gain (%)
+slider18:0<-100,100,0.01>Slot 03 Pan offset (%)
+slider19:0<-24,24,0.01>Slot 03 Pitch offset (st)
+slider20:100<0,200,0.01>Slot 04 Gain (%)
+slider21:0<-100,100,0.01>Slot 04 Pan offset (%)
+slider22:0<-24,24,0.01>Slot 04 Pitch offset (st)
+slider23:100<0,200,0.01>Slot 05 Gain (%)
+slider24:0<-100,100,0.01>Slot 05 Pan offset (%)
+slider25:0<-24,24,0.01>Slot 05 Pitch offset (st)
+slider26:100<0,200,0.01>Slot 06 Gain (%)
+slider27:0<-100,100,0.01>Slot 06 Pan offset (%)
+slider28:0<-24,24,0.01>Slot 06 Pitch offset (st)
+slider29:100<0,200,0.01>Slot 07 Gain (%)
+slider30:0<-100,100,0.01>Slot 07 Pan offset (%)
+slider31:0<-24,24,0.01>Slot 07 Pitch offset (st)
+slider32:100<0,200,0.01>Slot 08 Gain (%)
+slider33:0<-100,100,0.01>Slot 08 Pan offset (%)
+slider34:0<-24,24,0.01>Slot 08 Pitch offset (st)
+slider35:100<0,200,0.01>Slot 09 Gain (%)
+slider36:0<-100,100,0.01>Slot 09 Pan offset (%)
+slider37:0<-24,24,0.01>Slot 09 Pitch offset (st)
+slider38:100<0,200,0.01>Slot 10 Gain (%)
+slider39:0<-100,100,0.01>Slot 10 Pan offset (%)
+slider40:0<-24,24,0.01>Slot 10 Pitch offset (st)
+slider41:100<0,200,0.01>Slot 11 Gain (%)
+slider42:0<-100,100,0.01>Slot 11 Pan offset (%)
+slider43:0<-24,24,0.01>Slot 11 Pitch offset (st)
+slider44:100<0,200,0.01>Slot 12 Gain (%)
+slider45:0<-100,100,0.01>Slot 12 Pan offset (%)
+slider46:0<-24,24,0.01>Slot 12 Pitch offset (st)
+slider47:100<0,200,0.01>Slot 13 Gain (%)
+slider48:0<-100,100,0.01>Slot 13 Pan offset (%)
+slider49:0<-24,24,0.01>Slot 13 Pitch offset (st)
+slider50:100<0,200,0.01>Slot 14 Gain (%)
+slider51:0<-100,100,0.01>Slot 14 Pan offset (%)
+slider52:0<-24,24,0.01>Slot 14 Pitch offset (st)
+slider53:100<0,200,0.01>Slot 15 Gain (%)
+slider54:0<-100,100,0.01>Slot 15 Pan offset (%)
+slider55:0<-24,24,0.01>Slot 15 Pitch offset (st)
+slider56:100<0,200,0.01>Slot 16 Gain (%)
+slider57:0<-100,100,0.01>Slot 16 Pan offset (%)
+slider58:0<-24,24,0.01>Slot 16 Pitch offset (st)
+slider59:0<-100,100,0.001>Slot 01 Cutoff offset (%)
+slider60:0<-100,100,0.001>Slot 01 Resonance offset (%)
+slider61:0<-100,100,0.001>Slot 01 Drive offset (%)
+slider62:0<-100,100,0.001>Slot 01 Send A offset (%)
+slider63:0<-100,100,0.001>Slot 01 Send B offset (%)
+slider64:0<-100,100,0.001>Slot 01 Decay offset (%)
+slider65:0<-100,100,0.001>Slot 02 Cutoff offset (%)
+slider66:0<-100,100,0.001>Slot 02 Resonance offset (%)
+slider67:0<-100,100,0.001>Slot 02 Drive offset (%)
+slider68:0<-100,100,0.001>Slot 02 Send A offset (%)
+slider69:0<-100,100,0.001>Slot 02 Send B offset (%)
+slider70:0<-100,100,0.001>Slot 02 Decay offset (%)
+slider71:0<-100,100,0.001>Slot 03 Cutoff offset (%)
+slider72:0<-100,100,0.001>Slot 03 Resonance offset (%)
+slider73:0<-100,100,0.001>Slot 03 Drive offset (%)
+slider74:0<-100,100,0.001>Slot 03 Send A offset (%)
+slider75:0<-100,100,0.001>Slot 03 Send B offset (%)
+slider76:0<-100,100,0.001>Slot 03 Decay offset (%)
+slider77:0<-100,100,0.001>Slot 04 Cutoff offset (%)
+slider78:0<-100,100,0.001>Slot 04 Resonance offset (%)
+slider79:0<-100,100,0.001>Slot 04 Drive offset (%)
+slider80:0<-100,100,0.001>Slot 04 Send A offset (%)
+slider81:0<-100,100,0.001>Slot 04 Send B offset (%)
+slider82:0<-100,100,0.001>Slot 04 Decay offset (%)
+slider83:0<-100,100,0.001>Slot 05 Cutoff offset (%)
+slider84:0<-100,100,0.001>Slot 05 Resonance offset (%)
+slider85:0<-100,100,0.001>Slot 05 Drive offset (%)
+slider86:0<-100,100,0.001>Slot 05 Send A offset (%)
+slider87:0<-100,100,0.001>Slot 05 Send B offset (%)
+slider88:0<-100,100,0.001>Slot 05 Decay offset (%)
+slider89:0<-100,100,0.001>Slot 06 Cutoff offset (%)
+slider90:0<-100,100,0.001>Slot 06 Resonance offset (%)
+slider91:0<-100,100,0.001>Slot 06 Drive offset (%)
+slider92:0<-100,100,0.001>Slot 06 Send A offset (%)
+slider93:0<-100,100,0.001>Slot 06 Send B offset (%)
+slider94:0<-100,100,0.001>Slot 06 Decay offset (%)
+slider95:0<-100,100,0.001>Slot 07 Cutoff offset (%)
+slider96:0<-100,100,0.001>Slot 07 Resonance offset (%)
+slider97:0<-100,100,0.001>Slot 07 Drive offset (%)
+slider98:0<-100,100,0.001>Slot 07 Send A offset (%)
+slider99:0<-100,100,0.001>Slot 07 Send B offset (%)
+slider100:0<-100,100,0.001>Slot 07 Decay offset (%)
+slider101:0<-100,100,0.001>Slot 08 Cutoff offset (%)
+slider102:0<-100,100,0.001>Slot 08 Resonance offset (%)
+slider103:0<-100,100,0.001>Slot 08 Drive offset (%)
+slider104:0<-100,100,0.001>Slot 08 Send A offset (%)
+slider105:0<-100,100,0.001>Slot 08 Send B offset (%)
+slider106:0<-100,100,0.001>Slot 08 Decay offset (%)
+slider107:0<-100,100,0.001>Slot 09 Cutoff offset (%)
+slider108:0<-100,100,0.001>Slot 09 Resonance offset (%)
+slider109:0<-100,100,0.001>Slot 09 Drive offset (%)
+slider110:0<-100,100,0.001>Slot 09 Send A offset (%)
+slider111:0<-100,100,0.001>Slot 09 Send B offset (%)
+slider112:0<-100,100,0.001>Slot 09 Decay offset (%)
+slider113:0<-100,100,0.001>Slot 10 Cutoff offset (%)
+slider114:0<-100,100,0.001>Slot 10 Resonance offset (%)
+slider115:0<-100,100,0.001>Slot 10 Drive offset (%)
+slider116:0<-100,100,0.001>Slot 10 Send A offset (%)
+slider117:0<-100,100,0.001>Slot 10 Send B offset (%)
+slider118:0<-100,100,0.001>Slot 10 Decay offset (%)
+slider119:0<-100,100,0.001>Slot 11 Cutoff offset (%)
+slider120:0<-100,100,0.001>Slot 11 Resonance offset (%)
+slider121:0<-100,100,0.001>Slot 11 Drive offset (%)
+slider122:0<-100,100,0.001>Slot 11 Send A offset (%)
+slider123:0<-100,100,0.001>Slot 11 Send B offset (%)
+slider124:0<-100,100,0.001>Slot 11 Decay offset (%)
+slider125:0<-100,100,0.001>Slot 12 Cutoff offset (%)
+slider126:0<-100,100,0.001>Slot 12 Resonance offset (%)
+slider127:0<-100,100,0.001>Slot 12 Drive offset (%)
+slider128:0<-100,100,0.001>Slot 12 Send A offset (%)
+slider129:0<-100,100,0.001>Slot 12 Send B offset (%)
+slider130:0<-100,100,0.001>Slot 12 Decay offset (%)
+slider131:0<-100,100,0.001>Slot 13 Cutoff offset (%)
+slider132:0<-100,100,0.001>Slot 13 Resonance offset (%)
+slider133:0<-100,100,0.001>Slot 13 Drive offset (%)
+slider134:0<-100,100,0.001>Slot 13 Send A offset (%)
+slider135:0<-100,100,0.001>Slot 13 Send B offset (%)
+slider136:0<-100,100,0.001>Slot 13 Decay offset (%)
+slider137:0<-100,100,0.001>Slot 14 Cutoff offset (%)
+slider138:0<-100,100,0.001>Slot 14 Resonance offset (%)
+slider139:0<-100,100,0.001>Slot 14 Drive offset (%)
+slider140:0<-100,100,0.001>Slot 14 Send A offset (%)
+slider141:0<-100,100,0.001>Slot 14 Send B offset (%)
+slider142:0<-100,100,0.001>Slot 14 Decay offset (%)
+slider143:0<-100,100,0.001>Slot 15 Cutoff offset (%)
+slider144:0<-100,100,0.001>Slot 15 Resonance offset (%)
+slider145:0<-100,100,0.001>Slot 15 Drive offset (%)
+slider146:0<-100,100,0.001>Slot 15 Send A offset (%)
+slider147:0<-100,100,0.001>Slot 15 Send B offset (%)
+slider148:0<-100,100,0.001>Slot 15 Decay offset (%)
+slider149:0<-100,100,0.001>Slot 16 Cutoff offset (%)
+slider150:0<-100,100,0.001>Slot 16 Resonance offset (%)
+slider151:0<-100,100,0.001>Slot 16 Drive offset (%)
+slider152:0<-100,100,0.001>Slot 16 Send A offset (%)
+slider153:0<-100,100,0.001>Slot 16 Send B offset (%)
+slider154:0<-100,100,0.001>Slot 16 Decay offset (%)
+
+slider155:0<-150,150,0.0001>Slot 01 Gain offset (%)
+slider156:0<-200,200,0.001>Slot 01 Pan full offset (%)
+slider157:0<-160,160,0.0001>Slot 01 Transpose offset (st)
+slider158:0<-200,200,0.001>Slot 01 Tune offset (ct)
+slider159:0<-100,100,0.001>Slot 01 Gate release offset (%)
+slider160:0<-3,3,1>Slot 01 Filter type offset
+slider161:0<-150,150,0.0001>Slot 02 Gain offset (%)
+slider162:0<-200,200,0.001>Slot 02 Pan full offset (%)
+slider163:0<-160,160,0.0001>Slot 02 Transpose offset (st)
+slider164:0<-200,200,0.001>Slot 02 Tune offset (ct)
+slider165:0<-100,100,0.001>Slot 02 Gate release offset (%)
+slider166:0<-3,3,1>Slot 02 Filter type offset
+slider167:0<-150,150,0.0001>Slot 03 Gain offset (%)
+slider168:0<-200,200,0.001>Slot 03 Pan full offset (%)
+slider169:0<-160,160,0.0001>Slot 03 Transpose offset (st)
+slider170:0<-200,200,0.001>Slot 03 Tune offset (ct)
+slider171:0<-100,100,0.001>Slot 03 Gate release offset (%)
+slider172:0<-3,3,1>Slot 03 Filter type offset
+slider173:0<-150,150,0.0001>Slot 04 Gain offset (%)
+slider174:0<-200,200,0.001>Slot 04 Pan full offset (%)
+slider175:0<-160,160,0.0001>Slot 04 Transpose offset (st)
+slider176:0<-200,200,0.001>Slot 04 Tune offset (ct)
+slider177:0<-100,100,0.001>Slot 04 Gate release offset (%)
+slider178:0<-3,3,1>Slot 04 Filter type offset
+slider179:0<-150,150,0.0001>Slot 05 Gain offset (%)
+slider180:0<-200,200,0.001>Slot 05 Pan full offset (%)
+slider181:0<-160,160,0.0001>Slot 05 Transpose offset (st)
+slider182:0<-200,200,0.001>Slot 05 Tune offset (ct)
+slider183:0<-100,100,0.001>Slot 05 Gate release offset (%)
+slider184:0<-3,3,1>Slot 05 Filter type offset
+slider185:0<-150,150,0.0001>Slot 06 Gain offset (%)
+slider186:0<-200,200,0.001>Slot 06 Pan full offset (%)
+slider187:0<-160,160,0.0001>Slot 06 Transpose offset (st)
+slider188:0<-200,200,0.001>Slot 06 Tune offset (ct)
+slider189:0<-100,100,0.001>Slot 06 Gate release offset (%)
+slider190:0<-3,3,1>Slot 06 Filter type offset
+slider191:0<-150,150,0.0001>Slot 07 Gain offset (%)
+slider192:0<-200,200,0.001>Slot 07 Pan full offset (%)
+slider193:0<-160,160,0.0001>Slot 07 Transpose offset (st)
+slider194:0<-200,200,0.001>Slot 07 Tune offset (ct)
+slider195:0<-100,100,0.001>Slot 07 Gate release offset (%)
+slider196:0<-3,3,1>Slot 07 Filter type offset
+slider197:0<-150,150,0.0001>Slot 08 Gain offset (%)
+slider198:0<-200,200,0.001>Slot 08 Pan full offset (%)
+slider199:0<-160,160,0.0001>Slot 08 Transpose offset (st)
+slider200:0<-200,200,0.001>Slot 08 Tune offset (ct)
+slider201:0<-100,100,0.001>Slot 08 Gate release offset (%)
+slider202:0<-3,3,1>Slot 08 Filter type offset
+slider203:0<-150,150,0.0001>Slot 09 Gain offset (%)
+slider204:0<-200,200,0.001>Slot 09 Pan full offset (%)
+slider205:0<-160,160,0.0001>Slot 09 Transpose offset (st)
+slider206:0<-200,200,0.001>Slot 09 Tune offset (ct)
+slider207:0<-100,100,0.001>Slot 09 Gate release offset (%)
+slider208:0<-3,3,1>Slot 09 Filter type offset
+slider209:0<-150,150,0.0001>Slot 10 Gain offset (%)
+slider210:0<-200,200,0.001>Slot 10 Pan full offset (%)
+slider211:0<-160,160,0.0001>Slot 10 Transpose offset (st)
+slider212:0<-200,200,0.001>Slot 10 Tune offset (ct)
+slider213:0<-100,100,0.001>Slot 10 Gate release offset (%)
+slider214:0<-3,3,1>Slot 10 Filter type offset
+slider215:0<-150,150,0.0001>Slot 11 Gain offset (%)
+slider216:0<-200,200,0.001>Slot 11 Pan full offset (%)
+slider217:0<-160,160,0.0001>Slot 11 Transpose offset (st)
+slider218:0<-200,200,0.001>Slot 11 Tune offset (ct)
+slider219:0<-100,100,0.001>Slot 11 Gate release offset (%)
+slider220:0<-3,3,1>Slot 11 Filter type offset
+slider221:0<-150,150,0.0001>Slot 12 Gain offset (%)
+slider222:0<-200,200,0.001>Slot 12 Pan full offset (%)
+slider223:0<-160,160,0.0001>Slot 12 Transpose offset (st)
+slider224:0<-200,200,0.001>Slot 12 Tune offset (ct)
+slider225:0<-100,100,0.001>Slot 12 Gate release offset (%)
+slider226:0<-3,3,1>Slot 12 Filter type offset
+slider227:0<-150,150,0.0001>Slot 13 Gain offset (%)
+slider228:0<-200,200,0.001>Slot 13 Pan full offset (%)
+slider229:0<-160,160,0.0001>Slot 13 Transpose offset (st)
+slider230:0<-200,200,0.001>Slot 13 Tune offset (ct)
+slider231:0<-100,100,0.001>Slot 13 Gate release offset (%)
+slider232:0<-3,3,1>Slot 13 Filter type offset
+slider233:0<-150,150,0.0001>Slot 14 Gain offset (%)
+slider234:0<-200,200,0.001>Slot 14 Pan full offset (%)
+slider235:0<-160,160,0.0001>Slot 14 Transpose offset (st)
+slider236:0<-200,200,0.001>Slot 14 Tune offset (ct)
+slider237:0<-100,100,0.001>Slot 14 Gate release offset (%)
+slider238:0<-3,3,1>Slot 14 Filter type offset
+slider239:0<-150,150,0.0001>Slot 15 Gain offset (%)
+slider240:0<-200,200,0.001>Slot 15 Pan full offset (%)
+slider241:0<-160,160,0.0001>Slot 15 Transpose offset (st)
+slider242:0<-200,200,0.001>Slot 15 Tune offset (ct)
+slider243:0<-100,100,0.001>Slot 15 Gate release offset (%)
+slider244:0<-3,3,1>Slot 15 Filter type offset
+slider245:0<-150,150,0.0001>Slot 16 Gain offset (%)
+slider246:0<-200,200,0.001>Slot 16 Pan full offset (%)
+slider247:0<-160,160,0.0001>Slot 16 Transpose offset (st)
+slider248:0<-200,200,0.001>Slot 16 Tune offset (ct)
+slider249:0<-100,100,0.001>Slot 16 Gate release offset (%)
+slider250:0<-3,3,1>Slot 16 Filter type offset
 
 in_pin:Bus 1 L
 in_pin:Bus 1 R
@@ -117,12 +358,21 @@ AUDIO_MASK_OFFSET=35200;
 SLIDE_OFFSET=35300;
 LIVE_OFFSET=35400;
 AUDITION_OFFSET=35500;
-ENVELOPE_OFFSET=35600;
+ENVELOPE_OFFSET=35600; TIMING_OFFSET=35632; INVERT=9800; DELAY_MS=9820;
 SESSION_OFFSET=35664;
 
 SLOTS=16;
 MAX_VOICES=256;
-VOICE_WORDS=27;
+DRUM_OFFSET=35800;DRUM_ENV=16300;STAGE_DRUM=16340;SER_DRUM=16350;
+STRETCH_OFFSET=35832;STRETCH=16400;
+DRUM_STRETCH_OFFSET=35848;DRUM_STRETCH=16416;
+HIT_INDEX=18100;GRAIN_FADE=18400;GRAIN_END=18700;OLD_END=19000;
+function hit_map(slot,which)(30000+(slot*2+which)*8200;);
+HEAD=17000;OLD_HEAD=17256;HOP_LEFT=17512;BLEND_LEFT=17768;
+hop_frames=max(32,floor(srate*.016));blend_frames=max(16,floor(srate*.008));
+SHAPE_OFFSET=35700;SHAPE=16000;STAGE_SHAPE=16100;SER_SHAPE=16200;
+// 28: release start level, 29: preview voice. 30: audible level. 256 x 31 fits below META.
+VOICE_WORDS=31; // field 27 holds remaining onset delay in samples
 VOICES=0;
 META=8192;
 META_WORDS=12;
@@ -147,12 +397,15 @@ PENDING_CUTOFF=13800;PENDING_RESONANCE=13816;PENDING_DRIVE=13832;
 RESTORE_LOAD=13900;
 CONTROL_STAGE=14000;
 SER_CONTROLS=15000;
+AUTO_CUT=15100;AUTO_RES=15116;AUTO_DECAY=15132;AUTO_TYPE=15148;
 SAMPLE_PATH_STRING=100;
 memset(PENDING_CUTOFF,-1,16);memset(PENDING_RESONANCE,-1,16);memset(PENDING_DRIVE,-1,16);
 
 // Two fixed buffers per pad allow the loader to fill an inactive region and
 // let @block switch to it atomically. 3.5m items is about 36 seconds of stereo
 // audio at 48 kHz per pad -- intentionally generous for a drum sampler.
+HELD_RATE=21064;HELD_NOTE=21080;
+PLAY_POS=21000;PLAY_AGE=21016;PIANO_FOLLOW=21032;PREVIEW_LOOP=21048;
 SAMPLE_BASE=1000000;
 REGION_ITEMS=3500000;
 
@@ -171,9 +424,11 @@ function meta(slot,field)(slot*META_WORDS+field;);
 function ctrl(slot,field)(slot*CTRL_WORDS+field;);
 function voice(v,field)(v*VOICE_WORDS+field;);
 function region_base(slot,which)(SAMPLE_BASE+(slot*2+which)*REGION_ITEMS;);
+function pitch_offset(slot)(slider(13+slot*3)+slider(157+slot*6)+slider(158+slot*6)*.01;);
 function configure_filter(v,slot,clear_state)local(b,c,t,cut,res,q,w,cs,sn,alpha,a0,b0,b1,b2,a1,a2)(
-  b=voice(v,0);c=ctrl(slot,0);t=max(0,min(3,CTRL[c+25]|0));
-  cut=VOICE_CUTOFF[v]>=0?20*pow(1000,clamp01(VOICE_CUTOFF[v])):max(20,min(20000,CTRL[c+26]));cut=min(cut,srate*.49);res=VOICE_RESONANCE[v]>=0?clamp01(VOICE_RESONANCE[v]):clamp01(CTRL[c+27]);
+  b=voice(v,0);c=ctrl(slot,0);t=max(0,min(3,(CTRL[c+25]|0)+AUTO_TYPE[slot]));
+  cut=VOICE_CUTOFF[v]>=0?20*pow(1000,clamp01(VOICE_CUTOFF[v])):max(20,min(20000,CTRL[c+26]*pow(1000,AUTO_CUT[slot])));
+  cut=min(cut,srate*.49);res=VOICE_RESONANCE[v]>=0?clamp01(VOICE_RESONANCE[v]):clamp01(CTRL[c+27]+AUTO_RES[slot]);
   q=.5*pow(40,res);w=2*$pi*cut/srate;cs=cos(w);sn=sin(w);alpha=sn/(2*q);a0=1+alpha;
   t==1?(b0=(1-cs)*.5;b1=1-cs;b2=b0;):
   t==2?(b0=(1+cs)*.5;b1=-(1+cs);b2=b0;):
@@ -253,26 +508,30 @@ function reset_controls(slot)local(c)(
   CTRL[c+27]=0;    // filter resonance normalized 0..1
   CTRL[c+28]=0;    // independent drive amount normalized 0..1
   CTRL[c+29]=0;    // drive character: 0 hard, 1 soft
-  ENVELOPE_MODE[slot]=0;HOLD_SECONDS[slot]=0;
+  STRETCH[slot]=1;
+  DRUM_STRETCH[slot]=0;
+  ENVELOPE_MODE[slot]=0;HOLD_SECONDS[slot]=0;memset(SHAPE+slot*5,0,5);memset(DRUM_ENV+slot*2,0,2);INVERT[slot]=0;DELAY_MS[slot]=0;
   SLIDE_RETRIGGER[slot]=1;SLIDE_XFADE[slot]=0.02;
   AUDIBLE_GAIN[slot]=1;AUDIBLE_TARGET[slot]=1;
   PAN_STATE[slot]=0;
   TRANSIENT_SHIFT[slot]=0;
   LEGATO_STATE[slot]=0;
   PITCH_CENTS[slot]=0;
-  GLIDE_OVERRIDE[slot]=-1;
+  HELD_RATE[slot]=0;GLIDE_OVERRIDE[slot]=-1;
 );
 
 function release_voice(v,seconds)local(base,n)(
   base=voice(v,0);
   VOICES[base] ? (
     n=max(1,seconds*srate);
+    VOICES[base+9]=VOICES[base+30];VOICES[base+28]=VOICES[base+9];
     VOICES[base+10]=3;
     VOICES[base+13]=VOICES[base+9]/n;
   );
 );
 
 function release_slot(slot,seconds)local(v)(
+  HELD_RATE[slot]=0;
   v=0;loop(MAX_VOICES,
     VOICES[voice(v,0)] && VOICES[voice(v,1)]==slot ? release_voice(v,seconds);
     v+=1;
@@ -366,7 +625,13 @@ function latest_glide_voice(slot)local(v,found,newest,b,remaining)(
   );found;
 );
 
-function start_voice(slot,note,vel)local(storage,m,c,v,frames,startf,endf,rate,start_rate,gain,pan,left,right,a,h,d,sus,out,glide,glide_voice,b,glide_samples,legato,retrigger,xfade,soft,self_choke,env_mode,cutoff_lock,resonance_lock,drive_lock)(
+function decay_time(slot)local(beats,seconds,amount)(
+  beats=DRUM_ENV[slot*2];
+  seconds=beats>0 ? beats*60/max(1,tempo) : max(0,CTRL[ctrl(slot,6)]);
+  amount=AUTO_DECAY[slot];
+  amount==0 ? seconds : 12.5*pow(clamp01(pow(seconds/12.5,1/3)+amount),3);
+);
+function start_voice(slot,note,vel)local(storage,m,c,v,frames,startf,endf,rate,held_start_rate,start_rate,gain,pan,left,right,a,h,d,sus,out,glide,glide_voice,b,glide_samples,legato,retrigger,xfade,soft,self_choke,env_mode,cutoff_lock,resonance_lock,drive_lock)(
   legato=LEGATO_STATE[slot];LEGATO_STATE[slot]=0;
   soft=max(0,min(1,TRANSIENT_SHIFT[slot]));TRANSIENT_SHIFT[slot]=0;
   cutoff_lock=PENDING_CUTOFF[slot];resonance_lock=PENDING_RESONANCE[slot];drive_lock=PENDING_DRIVE[slot];PENDING_CUTOFF[slot]=-1;PENDING_RESONANCE[slot]=-1;PENDING_DRIVE[slot]=-1;
@@ -377,22 +642,33 @@ function start_voice(slot,note,vel)local(storage,m,c,v,frames,startf,endf,rate,s
     // voice: older projects may contain a non-zero glide value and must still
     // retrigger every drum hit normally.
     glide=GLIDE_OVERRIDE[slot]>=0?GLIDE_OVERRIDE[slot]:max(0,CTRL[c+24]);GLIDE_OVERRIDE[slot]=-1;glide_voice=legato&&CTRL[c+14]?latest_glide_voice(slot):-1;retrigger=SLIDE_RETRIGGER[slot]!=0;
+    held_start_rate=HELD_RATE[slot];HELD_RATE[slot]=rate;HELD_NOTE[slot]=note;
     glide_voice>=0&&!retrigger?(
       b=voice(glide_voice,0);glide_samples=max(1,floor(glide*srate));VOICES[b+2]=note;VOICES[b+18]=rate;VOICES[b+19]=(rate-VOICES[b+5])/glide_samples;VOICES[b+20]=glide_samples;
     ):(
-      start_rate=rate;xfade=0;
+      // Explicit piano glide can outlast the source sample. Retrigger the
+      // destination at the held pitch only when no sounding voice remains.
+      start_rate=legato==2&&CTRL[c+14]&&glide>0&&held_start_rate>0?held_start_rate:rate;xfade=0;
       self_choke=CTRL[c+12]&&!(glide_voice>=0&&retrigger);
       glide_voice>=0&&retrigger?(b=voice(glide_voice,0);start_rate=VOICES[b+5];xfade=max(0,SLIDE_XFADE[slot]);release_voice(glide_voice,max(.001,xfade)););
       v=prepare_voice(slot,self_choke,CTRL[c+13]|0,max(1,CTRL[c+11]|0));
       startf=clamp01(CTRL[c+9]);endf=clamp01(CTRL[c+10]);
+      preview_trigger==3 ? (
+        startf=clamp01(gmem[bank_base+35900+slot*2]);
+        endf=clamp01(gmem[bank_base+35901+slot*2]);
+      );
       startf=floor(startf*(frames-1));
       endf=max(startf+1,floor(endf*frames));
-      gain=CTRL[c+1]*(CTRL[c+16]+(1-CTRL[c+16])*vel/127);
+      gain=(INVERT[slot]?-1:1)*CTRL[c+1]*(CTRL[c+16]+(1-CTRL[c+16])*vel/127);
       pan=max(-1,min(1,CTRL[c+2]+PAN_STATE[slot]));
       left=cos((pan+1)*$pi/4);right=sin((pan+1)*$pi/4);
-      a=max(0,CTRL[c+5]);h=max(0,HOLD_SECONDS[slot]);d=max(0,CTRL[c+6]);env_mode=ENVELOPE_MODE[slot]|0;sus=env_mode?0:clamp01(CTRL[c+7]);out=max(0,min(15,CTRL[c+15]|0));
+      a=max(0,CTRL[c+5]);h=SHAPE[slot*5+4]>0?SHAPE[slot*5+4]*60/max(1,tempo):max(0,HOLD_SECONDS[slot]);d=decay_time(slot);env_mode=ENVELOPE_MODE[slot]|0;sus=env_mode?0:clamp01(CTRL[c+7]);out=max(0,min(15,CTRL[c+15]|0));
+      // Keep the first 5 ms at full envelope level. Sample fades still apply.
+      DRUM_ENV[slot*2+1] ? (a=0;h=max(.005,h););
       b=voice(v,0);VOICES[b]=1;VOICES[b+1]=slot;VOICES[b+2]=note;
-      VOICES[b+3]=startf;VOICES[b+4]=endf;VOICES[b+5]=start_rate;
+      VOICES[b+27]=floor(DELAY_MS[slot]*srate*.001+.5);VOICES[b+3]=startf;VOICES[b+4]=endf;VOICES[b+5]=start_rate;
+      HEAD[v]=startf;HOP_LEFT[v]=0;BLEND_LEFT[v]=0;
+      HIT_INDEX[v]=0;GRAIN_END[v]=endf;OLD_END[v]=endf;GRAIN_FADE[v]=blend_frames;
       // Keep raw velocity so live gain/pan edits can be applied to this voice.
       VOICES[b+6]=vel;VOICES[b+7]=0;VOICES[b+8]=out;
       VOICES[b+9]=a>0?0:1;VOICES[b+10]=a>0?1:(env_mode?(h>0?4:2):(d>0?2:0));
@@ -401,7 +677,10 @@ function start_voice(slot,note,vel)local(storage,m,c,v,frames,startf,endf,rate,s
       glide_samples=glide>0?max(1,floor(glide*srate)):0;VOICES[b+19]=glide_samples>0?(rate-start_rate)/glide_samples:0;VOICES[b+20]=glide_samples;
       VOICES[b+21]=xfade>0?max(1,floor(xfade*srate)):0;VOICES[b+22]=VOICES[b+21];
       VOICES[b+23]=soft>0?max(1,floor(soft*.01*srate)):0;VOICES[b+24]=0;
-      VOICES[b+25]=max(0,floor(h*srate));VOICES[b+26]=env_mode;
+      VOICES[b+25]=max(0,floor(h*srate));VOICES[b+26]=env_mode;VOICES[b+29]=preview_trigger;
+      DRUM_ENV[slot*2+1] ? VOICES[b+10]=4;
+      !env_mode && !DRUM_ENV[slot*2+1] && SHAPE[slot*5+3] && a<=0 && d<=0 ? VOICES[b+9]=sus;
+      VOICES[b+30]=VOICES[b+9];
       VOICE_CUTOFF[v]=cutoff_lock;VOICE_RESONANCE[v]=resonance_lock;VOICE_DRIVE[v]=drive_lock;
       configure_filter(v,slot,1);
       active_voice_limit=max(active_voice_limit,v+1);
@@ -412,9 +691,15 @@ function start_voice(slot,note,vel)local(storage,m,c,v,frames,startf,endf,rate,s
   );
 );
 
+function gate_time(slot)local(rel,offset)(
+  rel=max(0,CTRL[ctrl(slot,8)]);
+  offset=slider(159+slot*6)*.01;
+  offset==0?rel:2*pow(clamp01(pow(rel*.5,1/3)+offset),3);
+);
 function note_off(slot,note)local(v,rel)(
+  HELD_NOTE[slot]==note ? HELD_RATE[slot]=0;
   CTRL[ctrl(slot,14)] ? (
-    rel=max(0,CTRL[ctrl(slot,8)]);
+    rel=gate_time(slot);
     v=0;loop(MAX_VOICES,
       VOICES[voice(v,0)] && VOICES[voice(v,1)]==slot && VOICES[voice(v,2)]==note ? release_voice(v,max(rel,0.001));
       v+=1;
@@ -435,7 +720,7 @@ function refresh_slot_voices(slot)local(v,b,c,rate,a,d,sus,stage,env,remaining)(
       remaining=max(1,VOICES[b+20]);
       VOICES[b+20]>0?(VOICES[b+18]=rate;VOICES[b+19]=(rate-VOICES[b+5])/remaining;):(VOICES[b+5]=rate;VOICES[b+18]=rate;);
       VOICES[b+8]=max(0,min(15,CTRL[c+15]|0));
-      a=max(0,CTRL[c+5]);d=max(0,CTRL[c+6]);sus=VOICES[b+26]?0:clamp01(CTRL[c+7]);
+      a=max(0,CTRL[c+5]);d=decay_time(slot);sus=VOICES[b+26]?0:clamp01(CTRL[c+7]);
       VOICES[b+11]=sus;stage=VOICES[b+10]|0;env=VOICES[b+9];
       configure_filter(v,slot,0);
       stage==1?(a>0?VOICES[b+13]=1/(a*srate):(VOICES[b+9]=1;VOICES[b+10]=d>0?2:0;VOICES[b+13]=d>0?(1-sus)/(d*srate):0;)):
@@ -465,6 +750,36 @@ function command_path(load_slot,destination)local(cb,token,op,n,j,ok)(
     !ok?token=0;
   );token;
 );
+// Analyze only the inactive buffer on the loader thread. One entry per
+// attack stores its frame and the brightness of its first 44 ms.
+function analyze_hits(buf,ch,len,map)
+local(win,at,count,prev,avg,hf,pk,diff,energy,high,i,step,x,d,acc,treble,j,n)(
+  win=max(1,floor(srate*.002));step=max(1,floor(win/32));
+  at=count=avg=hf=0;prev=-srate;
+  loop(ceil(len/win),
+    pk=diff=energy=high=0;i=at;
+    n=ceil(min(len-at,win)/step);
+    loop(n,
+      j=i*ch;
+      loop(min(2,ch),
+        x=buf[j];d=i>0?x-buf[j-ch]:0;
+        pk=max(pk,abs(x));diff=max(diff,abs(d));
+        energy+=x*x;high+=d*d;j+=1;
+      );
+      i+=step;
+    );
+    count<4096 && at-prev>srate*.041 && (pk>avg*1.95+.025 || diff>hf*2.45+.028) ? (
+      count+=1;map[count*2-1]=at;prev=at;acc=treble=0;
+    );
+    count && at-prev<srate*.045 ? (
+      acc+=energy;treble+=high;
+      map[count*2]=treble>acc*sqr(22000/srate);
+    );
+    avg+=(pk-avg)*.17;hf+=(diff-hf)*.17;at+=win;
+  );
+  map[0]=count;
+);
+
 function process_load(load_slot)local(command_base,command,op,status,items,channels,frames,handle,requested_rate,inactive,target,available,status_base,binding,restoring,session)(
   command_base=bank_base+load_slot*COMMAND_STRIDE;
   command=command_path(load_slot,#load_path);restoring=0;binding=bank_base;session=capture_id;
@@ -494,6 +809,7 @@ function process_load(load_slot)local(command_base,command,op,status,items,chann
           kill_region(load_slot,inactive);
           items=min(available,REGION_ITEMS);items=file_mem(handle,target,items);
           items==items&&items>0&&abs(items)<pow(10,100)?frames=floor(items/channels):frames=0;
+          frames>0 ? analyze_hits(target,channels,frames,hit_map(load_slot,inactive));
           frames>0&&frames<=REGION_ITEMS&&binding==bank_base&&session==capture_id&&
             (restoring||(mailbox_owned()&&gmem[command_base]==MAGIC&&gmem[command_base+2]==command)) ? (
             META[meta(load_slot,4)]=inactive;META[meta(load_slot,5)]=frames;META[meta(load_slot,6)]=channels;META[meta(load_slot,7)]=command;
@@ -520,6 +836,98 @@ v=0;loop(MAX_VOICES,VOICES[voice(v,0)]=0;v+=1;);active_voice_limit=0;
 i=0;loop(SLOTS,reset_controls(i);i+=1;);
 i=0;loop(SLOTS,LAST_AUDITION[i]=gmem[bank_base+AUDITION_OFFSET+i*4];i+=1;);
 
+// Match both channels at one shared offset. Bound the cost per grain and
+// keep all reads inside the pad's trim, even for very short slices.
+function match_grain(buf,ch,prev,want,lo,hi,inc)
+local(span,rad,best,score,step,probe,j,k,a,z,d,e,dist,limit)(
+  span=max(1,floor(blend_frames*inc));rad=max(1,floor(span*.72));
+  limit=hi-span;
+  best=want;
+  prev+span<hi && want+span<hi && want>=lo+rad ? (
+    score=1000000000;step=max(1,floor(rad/24));probe=floor(want)-step*24;
+    loop(2,
+      loop(49,
+        probe>=lo && probe<=limit && abs(probe-want)<=rad ? (
+          e=0;k=0;
+          loop(12,
+            j=floor(k*span/12);a=(floor(prev)+j)*ch;z=(probe+j)*ch;
+            d=buf[a]-buf[z];e+=d*d;
+            ch>1?(d=buf[a+1]-buf[z+1];e+=d*d;);
+            k+=1;
+          );
+          dist=abs(probe-want)/rad;e=e*(1+.25*dist)+dist*.0000001;
+          e<score?(best=probe;score=e;);
+        );
+        probe+=step;
+      );
+      probe=floor(best)-24;step=1;
+    );
+  );
+  best;
+);
+
+// Schedule from the continuously advancing musical position. A single
+// source-rate read covers each new attack, with the crossfade before it.
+function drum_grain(v,buf,ch,map,pos,lo,hi,inc,ratio,enhanced)
+local(idx,n,look,hit,until_hit,following,bright,hop,fade,anchor,stop,seek,limit)(
+  n=map[0];idx=HIT_INDEX[v];
+  look=max(1,floor(srate*.006));seek=pos+look*inc/ratio;
+  while(idx<n && map[idx*2+1]<lo)(idx+=1;);
+  while(idx<n && map[idx*2+1]<=seek && map[idx*2+1]<hi)(
+    idx+=1;
+  );
+  HIT_INDEX[v]=idx;
+  hit=idx>0?max(lo,map[idx*2-1]):lo;
+  following=idx<n?min(hi,map[idx*2+1]):hi;
+  bright=idx>0 && map[idx*2-1]>=lo && map[idx*2] && following-hit<srate*.45;
+  until_hit=(hit-pos)*ratio/inc;
+  // Reserve pre-roll only for another attack. At the trim end this would
+  // otherwise restart the read head every sample for the last six ms.
+  limit=max(1,ceil((following-pos)*ratio/inc)-(following<hi?look:0));
+  // Keep the natural decay of short hats. For longer cymbals bridge the
+  // sustain instead of leaving a silent gap before the following beat.
+  enhanced && bright && ratio>1 && limit>srate*.105 ? bright=0;
+  anchor=until_hit>=-srate*.026;
+  stop=following;
+  anchor || bright ? (
+    // Bright short decays play once. Never loop a metallic noise grain.
+    HEAD[v]=max(lo,hit-until_hit*inc);
+    hop=bright?limit:max(1,ceil(until_hit+srate*.034));
+    fade=max(1,min(srate*.004,until_hit));
+  ) : (
+    // Shorten grains near dense attacks and at larger tempo changes.
+    hop=floor(srate*(limit<srate*.04?.010:abs(ratio-1)>.25?.014:.022));
+    enhanced ? (
+      hop=max(hop,floor(srate*.018));
+      // Prevent the match search from re-reading an attack at high ratios.
+      lo=max(lo,min(pos,hit+srate*.012));
+    );
+    fade=min(blend_frames,hop*.5);
+    HEAD[v]=match_grain(buf,ch,HEAD[v],pos,lo,following-1,inc);
+    enhanced && ratio>1 ? HEAD[v]=max(lo,min(HEAD[v],following-min(hop+fade,limit)*inc));
+  );
+  hop=max(1,min(hop,limit));
+  GRAIN_END[v]=stop;
+  GRAIN_FADE[v]=max(1,min(hop,floor(fade)));
+  BLEND_LEFT[v]=GRAIN_FADE[v];HOP_LEFT[v]=hop+1;
+);
+
+// Restart only an audition voice; sequencer voices never use this path.
+function restart_preview(v,slot)local(b,c,a,h,d,sus,env_mode)(
+  b=voice(v,0);c=ctrl(slot,0);
+  a=max(0,CTRL[c+5]);h=SHAPE[slot*5+4]>0?SHAPE[slot*5+4]*60/max(1,tempo):max(0,HOLD_SECONDS[slot]);
+  d=decay_time(slot);env_mode=VOICES[b+26];sus=VOICES[b+11];
+  DRUM_ENV[slot*2+1] ? (a=0;h=max(.005,h););
+  VOICES[b]=1;VOICES[b+3]=VOICES[b+17];
+  HEAD[v]=VOICES[b+17];HOP_LEFT[v]=0;BLEND_LEFT[v]=0;
+  VOICES[b+9]=a>0?0:1;VOICES[b+10]=a>0?1:(env_mode?(h>0?4:2):(d>0?2:0));
+  VOICES[b+13]=a>0?1/(a*srate):(d>0?(1-sus)/(d*srate):(env_mode?1:0));
+  VOICES[b+25]=max(0,floor(h*srate));
+  DRUM_ENV[slot*2+1] ? VOICES[b+10]=4;
+  !env_mode && !DRUM_ENV[slot*2+1] && SHAPE[slot*5+3] && a<=0 && d<=0 ? VOICES[b+9]=sus;
+  VOICES[b+30]=VOICES[b+9];
+);
+
 @slider
 bank_base=1800000+(slider5|0)*8*BANK_STRIDE+(slider1|0)*BANK_STRIDE;
 bank_base!=active_bank_base ? (
@@ -535,9 +943,9 @@ bank_base!=active_bank_base ? (
 
 @serialize
 ser_reading=file_avail(0)>=0;
-ser_magic=52461;ser_version=1;
+ser_magic=52461;ser_version=7;
 file_var(0,ser_magic);file_var(0,ser_version);
-ser_valid=ser_magic==52461&&ser_version==1;
+ser_valid=ser_magic==52461&&(ser_version>=1&&ser_version<=7);
 ser_reading?(
   // Local saved state is sufficient to reopen without the Lua window. Never
   // replay a command/audition from another session's shared memory.
@@ -550,6 +958,12 @@ ser_reading?(
       ser_valid=strlen(SAMPLE_PATH_STRING+ser_slot)<=PATH_CAP;
       ser_count=file_mem(0,CTRL+ctrl(ser_slot,0),CTRL_WORDS);ser_valid=ser_valid&&ser_count==CTRL_WORDS;
       file_var(0,ENVELOPE_MODE[ser_slot]);file_var(0,HOLD_SECONDS[ser_slot]);
+      ser_version>=5?file_var(0,STRETCH[ser_slot]);
+      ser_version>=6?file_var(0,DRUM_STRETCH[ser_slot]);
+      ser_version>=7?file_var(0,PIANO_FOLLOW[ser_slot]):PIANO_FOLLOW[ser_slot]=0;
+      ser_version>=4?file_mem(0,DRUM_ENV+ser_slot*2,2);
+      ser_version>=3?file_mem(0,SHAPE+ser_slot*5,5);
+      ser_version>=2?(file_var(0,INVERT[ser_slot]);file_var(0,DELAY_MS[ser_slot]););
       file_var(0,AUDIBLE_TARGET[ser_slot]);file_var(0,SLIDE_RETRIGGER[ser_slot]);file_var(0,SLIDE_XFADE[ser_slot]);
       AUDIBLE_GAIN[ser_slot]=AUDIBLE_TARGET[ser_slot];
       CTRL[ctrl(ser_slot,0)]=-1;
@@ -569,46 +983,106 @@ ser_reading?(
     ser_token<=0?strcpy(#saved_path,SAMPLE_PATH_STRING+ser_slot);
     file_string(0,#saved_path);
     ser_c=ctrl(ser_slot,0);memcpy(SER_CONTROLS,CTRL+ser_c,CTRL_WORDS);
-    ser_env=ENVELOPE_MODE[ser_slot];ser_hold=HOLD_SECONDS[ser_slot];ser_audible=AUDIBLE_TARGET[ser_slot];
+    memcpy(SER_DRUM,DRUM_ENV+ser_slot*2,2);memcpy(SER_SHAPE,SHAPE+ser_slot*5,5);ser_inv=INVERT[ser_slot];ser_ms=DELAY_MS[ser_slot];ser_env=ENVELOPE_MODE[ser_slot];ser_hold=HOLD_SECONDS[ser_slot];ser_audible=AUDIBLE_TARGET[ser_slot];
     ser_retrigger=SLIDE_RETRIGGER[ser_slot];ser_xfade=SLIDE_XFADE[ser_slot];
     ser_src=bank_base+CONTROL_OFFSET+ser_slot*CONTROL_WORDS;ser_revision=gmem[ser_src];
+    ser_stretch=STRETCH[ser_slot];
+    ser_drum_mode=DRUM_STRETCH[ser_slot];ser_follow=PIANO_FOLLOW[ser_slot];
     mailbox_owned()&&ser_revision>0?(
+      ser_stretch=gmem[bank_base+STRETCH_OFFSET+ser_slot];
+      ser_drum_mode=gmem[bank_base+DRUM_STRETCH_OFFSET+ser_slot];ser_follow=gmem[bank_base+35932+ser_slot]>0;
       ser_j=0;loop(CTRL_WORDS,SER_CONTROLS[ser_j]=gmem[ser_src+ser_j];ser_j+=1;);
+      ser_j=0;loop(2,SER_DRUM[ser_j]=gmem[bank_base+DRUM_OFFSET+ser_slot*2+ser_j];ser_j+=1;);
+      ser_j=0;loop(5,SER_SHAPE[ser_j]=gmem[bank_base+SHAPE_OFFSET+ser_slot*5+ser_j];ser_j+=1;);
+      ser_inv=gmem[bank_base+TIMING_OFFSET+ser_slot*2];ser_ms=gmem[bank_base+TIMING_OFFSET+ser_slot*2+1];
       ser_env=gmem[bank_base+ENVELOPE_OFFSET+ser_slot*2];ser_hold=gmem[bank_base+ENVELOPE_OFFSET+ser_slot*2+1];
       ser_audible=gmem[bank_base+AUDIO_MASK_OFFSET+ser_slot]==1?0:1;
       ser_retrigger=gmem[bank_base+SLIDE_OFFSET+ser_slot*2];ser_xfade=gmem[bank_base+SLIDE_OFFSET+ser_slot*2+1];
       gmem[ser_src]!=ser_revision||!mailbox_owned()?(
+        ser_stretch=STRETCH[ser_slot];
+        ser_drum_mode=DRUM_STRETCH[ser_slot];ser_follow=PIANO_FOLLOW[ser_slot];
         memcpy(SER_CONTROLS,CTRL+ser_c,CTRL_WORDS);
-        ser_env=ENVELOPE_MODE[ser_slot];ser_hold=HOLD_SECONDS[ser_slot];ser_audible=AUDIBLE_TARGET[ser_slot];
+        memcpy(SER_DRUM,DRUM_ENV+ser_slot*2,2);memcpy(SER_SHAPE,SHAPE+ser_slot*5,5);ser_inv=INVERT[ser_slot];ser_ms=DELAY_MS[ser_slot];ser_env=ENVELOPE_MODE[ser_slot];ser_hold=HOLD_SECONDS[ser_slot];ser_audible=AUDIBLE_TARGET[ser_slot];
         ser_retrigger=SLIDE_RETRIGGER[ser_slot];ser_xfade=SLIDE_XFADE[ser_slot];
       );
     );
-    file_mem(0,SER_CONTROLS,CTRL_WORDS);file_var(0,ser_env);file_var(0,ser_hold);
+    file_mem(0,SER_CONTROLS,CTRL_WORDS);file_var(0,ser_env);file_var(0,ser_hold);file_var(0,ser_stretch);file_var(0,ser_drum_mode);file_var(0,ser_follow);file_mem(0,SER_DRUM,2);file_mem(0,SER_SHAPE,5);file_var(0,ser_inv);file_var(0,ser_ms);
     file_var(0,ser_audible);file_var(0,ser_retrigger);file_var(0,ser_xfade);
     ser_slot+=1;
   );
 );
 
 @gfx 1 1
+
 slider3=(slider3%16777214)+1;
 // Each slot owns a command mailbox, so restoring a complete bank cannot
 // overwrite earlier sample-load requests before the idle thread sees them.
 load_slot=0;loop(SLOTS,process_load(load_slot);load_slot+=1;);
 
 @block
+// Publish the newest active voice position per slot for the waveform editor.
+// This telemetry is read-only and does not participate in voice processing.
+mailbox_owned() ? (
+  ph_i=0;loop(SLOTS,PLAY_POS[ph_i]=-1;PLAY_AGE[ph_i]=-1;ph_i+=1;);
+  ph_v=0;loop(active_voice_limit,
+    ph_b=voice(ph_v,0);
+    VOICES[ph_b] && VOICES[ph_b+27]<=0 ? (
+      ph_slot=VOICES[ph_b+1]|0;ph_storage=VOICES[ph_b+16]|0;
+      ph_frames=META[meta(ph_storage,1)];
+      ph_frames>0 && VOICES[ph_b+12]>PLAY_AGE[ph_slot] ? (
+        PLAY_AGE[ph_slot]=VOICES[ph_b+12];
+        PLAY_POS[ph_slot]=max(0,min(1,VOICES[ph_b+3]/ph_frames));
+      );
+    );
+    ph_v+=1;
+  );
+  ph_i=0;loop(SLOTS,gmem[bank_base+36000+ph_i]=PLAY_POS[ph_i];ph_i+=1;);
+  gmem[bank_base+36016]=(gmem[bank_base+36016]%16777214)+1;
+);
 slider10=capture_id;capture_block(8000000+(slider1|0)*2304);
 slider2=(slider2%16777214)+1;
 diagnostic_active=0;diagnostic_v=0;loop(active_voice_limit,VOICES[voice(diagnostic_v,0)]?diagnostic_active+=1;diagnostic_v+=1;);slider8=diagnostic_active;slider9=max(slider9,diagnostic_active);
 // Apply per-slot controls by revision, then commit completed inactive buffers.
 i=0;loop(SLOTS,
+  ap=59+6*i;
+  new_cut=slider(ap)*.01;new_res=slider(ap+1)*.01;new_decay=slider(ap+5)*.01;
+  new_type=floor(slider(160+i*6)+.5);
+  filter_changed=new_cut!=AUTO_CUT[i]||new_res!=AUTO_RES[i]||new_type!=AUTO_TYPE[i];
+  AUTO_TYPE[i]=new_type;
+  decay_changed=new_decay!=AUTO_DECAY[i];
+  AUTO_CUT[i]=new_cut;AUTO_RES[i]=new_res;AUTO_DECAY[i]=new_decay;
+  (filter_changed||decay_changed) && active_voice_limit>0 ? (
+    av=0;loop(active_voice_limit,
+      ab=voice(av,0);
+      VOICES[ab] && VOICES[ab+1]==i ? (
+        filter_changed ? configure_filter(av,i,0);
+        decay_changed && VOICES[ab+10]==2 ? (
+          ad=decay_time(i);
+          VOICES[ab+13]=ad>0?(1-VOICES[ab+11])/(ad*srate):1;
+        );
+      );
+      av+=1;
+    );
+  );
+  PREVIEW_LOOP[i]=mailbox_owned()?gmem[bank_base+35948+i]>0:0;
   src=bank_base+CONTROL_OFFSET+i*CONTROL_WORDS;revision=gmem[src];c=ctrl(i,0);
   mailbox_owned()&&revision>0&&revision!=CTRL[c] ? (
     j=0;loop(CTRL_WORDS,CONTROL_STAGE[j]=gmem[src+j];j+=1;);
-    env_src=bank_base+ENVELOPE_OFFSET+i*2;stage_env=gmem[env_src];stage_hold=gmem[env_src+1];
+    env_src=bank_base+ENVELOPE_OFFSET+i*2;stage_inv=gmem[bank_base+TIMING_OFFSET+i*2];stage_ms=gmem[bank_base+TIMING_OFFSET+i*2+1];
+    j=0;loop(2,STAGE_DRUM[j]=gmem[bank_base+DRUM_OFFSET+i*2+j];j+=1;);
+    j=0;loop(5,STAGE_SHAPE[j]=gmem[bank_base+SHAPE_OFFSET+i*5+j];j+=1;);
+    stage_env=gmem[env_src];stage_hold=gmem[env_src+1];
+    stage_stretch=gmem[bank_base+STRETCH_OFFSET+i];
+    stage_drum_mode=gmem[bank_base+DRUM_STRETCH_OFFSET+i];
     stage_audible=gmem[bank_base+AUDIO_MASK_OFFSET+i]==1?0:1;
     stage_retrigger=gmem[bank_base+SLIDE_OFFSET+i*2];stage_xfade=gmem[bank_base+SLIDE_OFFSET+i*2+1];
     mailbox_owned()&&gmem[src]==revision?(
       memcpy(CTRL+c,CONTROL_STAGE,CTRL_WORDS);
+      PIANO_FOLLOW[i]=gmem[bank_base+35932+i]>0;
+      STRETCH[i]=stage_stretch>=.5&&stage_stretch<=2?stage_stretch:1;
+      DRUM_STRETCH[i]=stage_drum_mode>=4?stage_drum_mode:stage_drum_mode==2?2:stage_drum_mode==1;
+      memcpy(DRUM_ENV+i*2,STAGE_DRUM,2);
+      memcpy(SHAPE+i*5,STAGE_SHAPE,5);INVERT[i]=stage_inv>=.5;DELAY_MS[i]=max(0,min(30,stage_ms));
       ENVELOPE_MODE[i]=stage_env|0;HOLD_SECONDS[i]=max(0,stage_hold);
       stage_audible!=AUDIBLE_TARGET[i]?mask_ramp_active=1;AUDIBLE_TARGET[i]=stage_audible;
       SLIDE_RETRIGGER[i]=stage_retrigger;SLIDE_XFADE[i]=max(0,min(.1,stage_xfade));
@@ -623,7 +1097,15 @@ i=0;loop(SLOTS,
   mailbox_owned()?(
     gmem[bank_base+LIVE_OFFSET+i*3]=META[meta(i,1)];gmem[bank_base+LIVE_OFFSET+i*3+1]=META[meta(i,2)];gmem[bank_base+LIVE_OFFSET+i*3+2]=META[meta(i,3)];
     audition_base=bank_base+AUDITION_OFFSET+i*4;audition_token=gmem[audition_base];
-    audition_token!=LAST_AUDITION[i]?(LAST_AUDITION[i]=audition_token;audition_op=gmem[audition_base+3]|0;audition_op==1?start_voice(i,gmem[audition_base+1]|0,gmem[audition_base+2]|0):audition_op==2?release_slot(i,.005););
+    audition_token!=LAST_AUDITION[i]?(LAST_AUDITION[i]=audition_token;audition_op=gmem[audition_base+3]|0;(audition_op==1||audition_op==3)?(
+      preview_trigger=audition_op;start_voice(i,gmem[audition_base+1]|0,gmem[audition_base+2]|0);preview_trigger=0;
+    ):audition_op==2?(
+      preview_rel=CTRL[ctrl(i,14)] && !ENVELOPE_MODE[i]?max(.001,gate_time(i)):.005;
+      pv=0;loop(active_voice_limit,
+        VOICES[voice(pv,29)] && VOICES[voice(pv,1)]==i ? release_voice(pv,preview_rel);
+        pv+=1;
+      );
+    ););
     gmem[bank_base+METER_OFFSET+i*2]=SLOT_PEAK_L[i];gmem[bank_base+METER_OFFSET+i*2+1]=SLOT_PEAK_R[i];
   );SLOT_PEAK_L[i]=0;SLOT_PEAK_R[i]=0;
   i+=1;
@@ -640,8 +1122,10 @@ while(midirecv(offset,msg1,msg2,msg3))(
     // always terminate promptly through a short de-click ramp.
     status==$xB0 && msg2==123 ? release_slot(slot,0.01) :
     status==$xB0 && msg2==5 ? GLIDE_OVERRIDE[slot]=max(0,min(.5,msg3*.5/127)) :
-    status==$xB0 && msg2==10 ? PAN_STATE[slot]=(msg3-64)/63 :
-    status==$xB0 && msg2==68 ? LEGATO_STATE[slot]=msg3>0 :
+    status==$xB0 && msg2==10 ? (
+      PAN_STATE[slot]=(msg3-64)/63;
+    ) :
+    status==$xB0 && msg2==68 ? LEGATO_STATE[slot]=(msg3==126?2:msg3>0) :
     status==$xB0 && msg2==74 ? TRANSIENT_SHIFT[slot]=clamp01(msg3/127) :
     status==$xB0 && msg2==20 ? PENDING_CUTOFF[slot]=clamp01(msg3/127) :
     status==$xB0 && msg2==21 ? PENDING_RESONANCE[slot]=clamp01(msg3/127) :
@@ -652,6 +1136,8 @@ while(midirecv(offset,msg1,msg2,msg3))(
   // downstream bank instances in the shared FX chain.
   midi_bus=input_bus;midisend(offset,msg1,msg2,msg3);
 );
+
+
 
 @sample
 mask_ramp_active ? (
@@ -664,11 +1150,56 @@ mask_ramp_active ? (
 );
 v=0;loop(active_voice_limit,
   active=VOICES[voice(v,0)];
+  active && VOICES[voice(v,27)]>0 ? (VOICES[voice(v,27)]-=1;active=0;);
   active ? (
     slot=VOICES[voice(v,1)]|0;storage=VOICES[voice(v,16)]|0;m=meta(storage,0);which=VOICES[voice(v,14)]|0;channels=VOICES[voice(v,15)]|0;
     pos=VOICES[voice(v,3)];endf=VOICES[voice(v,4)];
+    pos>=endf && VOICES[voice(v,29)] && VOICES[voice(v,10)]!=3 && PREVIEW_LOOP[slot] ? (
+      restart_preview(v,slot);pos=VOICES[voice(v,3)];
+    );
     pos>=endf||channels<1 ? VOICES[voice(v,0)]=0 : (
       base=region_base(storage,which);frame=floor(pos);frac=pos-frame;last=endf-1;b=voice(v,0);
+      ratio=STRETCH[slot];ratio<.5||ratio>2?ratio=1;
+      clock_mode=DRUM_STRETCH[slot]|0;algorithm=clock_mode&3;
+      clock_mode>=8 ? ratio=max(.5,min(2,((clock_mode>>3)-1)*.01/max(1,tempo)));
+      // Piano-roll notes transpose the pad's root while retaining the
+      // duration of that root. Explicit stretch/sync modes already lock time.
+      piano_pitch=VOICES[b+2]!=69;
+      locked=clock_mode>=4||(piano_pitch&&!PIANO_FOLLOW[slot]);
+      locked ? (
+        head_step=VOICES[b+5]*pow(2,pitch_offset(slot)/12);
+        timeline_ratio=ratio;
+        piano_pitch && PIANO_FOLLOW[slot] && clock_mode>=4 ? (
+          timeline_ratio/=pow(2,(VOICES[b+2]-69)/12);
+        ) : piano_pitch && clock_mode<4 ? (
+          root_rate=pow(2,(CTRL[ctrl(slot,3)]+(CTRL[ctrl(slot,4)]+PITCH_CENTS[slot])/100+pitch_offset(slot))/12);
+          timeline_ratio/=max(.000001,root_rate);
+        );
+        // Grain heads follow pitch while the source timeline follows the root.
+        ratio=timeline_ratio*head_step;
+      );
+      stretching=ratio!=1||HOP_LEFT[v]>0||locked;
+
+      stretching ? (
+        auto_pitch=pitch_offset(slot);
+        head_step=VOICES[b+5]*(auto_pitch==0?1:pow(2,auto_pitch/12));
+        drum_mode=algorithm && ratio!=1 && hit_map(storage,which)[0]>1;
+        drum_mode && HOP_LEFT[v]<=1 ? (
+          fresh=HOP_LEFT[v]<=0;
+          OLD_HEAD[v]=HEAD[v];OLD_END[v]=GRAIN_END[v];
+          drum_grain(v,base,channels,hit_map(storage,which),pos,VOICES[b+17],endf,head_step,ratio,algorithm==2);
+          fresh ? BLEND_LEFT[v]=0;
+        ) : HOP_LEFT[v]<=0 ? (
+          HEAD[v]=pos;HOP_LEFT[v]=hop_frames;BLEND_LEFT[v]=0;
+        ) : HOP_LEFT[v]==1 ? (
+          OLD_HEAD[v]=HEAD[v];
+          HEAD[v]=ratio==1?pos:match_grain(base,channels,HEAD[v],pos,VOICES[b+17],last,head_step);
+          HOP_LEFT[v]=ratio==1?blend_frames+1:hop_frames;
+          BLEND_LEFT[v]=blend_frames;
+          GRAIN_FADE[v]=blend_frames;GRAIN_END[v]=endf;OLD_END[v]=endf;
+        );
+        read_pos=min(last,HEAD[v]);frame=floor(read_pos);frac=read_pos-frame;
+      );
       // The overwhelmingly common drum path is unpitched playback from an
       // integer frame.  Direct reads are bit-identical to cubic interpolation
       // at frac=0 and avoid six extra reads plus polynomial work per stereo voice.
@@ -680,11 +1211,34 @@ v=0;loop(active_voice_limit,
         sample_l=cubic_sample(base,channels,frame,0,frac,last);
         sample_r=cubic_sample(base,channels,frame,1,frac,last);
       );
+      stretching ? (
+        HEAD[v]>last+1 ? (sample_l=0;sample_r=0;);
+        drum_mode && GRAIN_END[v]-HEAD[v]<srate*.003 ? (
+          edge_gain=clamp01((GRAIN_END[v]-HEAD[v])/(srate*.003));
+          sample_l*=edge_gain;sample_r*=edge_gain;
+        );
+        BLEND_LEFT[v]>0 ? (
+          old_pos=min(last,OLD_HEAD[v]);old_frame=floor(old_pos);
+          old_l=cubic_sample(base,channels,old_frame,0,old_pos-old_frame,last);
+          old_r=channels==1?old_l:cubic_sample(base,channels,old_frame,1,old_pos-old_frame,last);
+          OLD_HEAD[v]>last+1 ? (old_l=0;old_r=0;);
+          drum_mode && OLD_END[v]-OLD_HEAD[v]<srate*.003 ? (
+            edge_gain=clamp01((OLD_END[v]-OLD_HEAD[v])/(srate*.003));
+            old_l*=edge_gain;old_r*=edge_gain;
+          );
+          blend=BLEND_LEFT[v]/GRAIN_FADE[v];blend=blend*blend*(3-2*blend);
+          sample_l+=(old_l-sample_l)*blend;sample_r+=(old_r-sample_r)*blend;
+          OLD_HEAD[v]+=head_step;BLEND_LEFT[v]-=1;
+        );
+        HEAD[v]+=head_step;HOP_LEFT[v]-=1;
+        ratio==1 && BLEND_LEFT[v]==0 && abs(HEAD[v]-pos-head_step)<.00001 ? HOP_LEFT[v]=0;
+      );
       b=voice(v,0);FILTER_TYPE[v] ? (
         filter_in=sample_l;sample_l=FILTER_B0[v]*filter_in+FILTER_ZL1[v];FILTER_ZL1[v]=FILTER_B1[v]*filter_in-FILTER_A1[v]*sample_l+FILTER_ZL2[v];FILTER_ZL2[v]=FILTER_B2[v]*filter_in-FILTER_A2[v]*sample_l;
         filter_in=sample_r;sample_r=FILTER_B0[v]*filter_in+FILTER_ZR1[v];FILTER_ZR1[v]=FILTER_B1[v]*filter_in-FILTER_A1[v]*sample_r+FILTER_ZR2[v];FILTER_ZR2[v]=FILTER_B2[v]*filter_in-FILTER_A2[v]*sample_r;
       );
-      drive=VOICE_DRIVE[v]>=0?clamp01(VOICE_DRIVE[v]):clamp01(CTRL[ctrl(slot,28)]);drive>0 ? (
+      auto_tone=59+slot*6;
+      drive=VOICE_DRIVE[v]>=0?clamp01(VOICE_DRIVE[v]):clamp01(CTRL[ctrl(slot,28)]+slider(auto_tone+2)*.01);drive>0 ? (
         drive_boost=pow(2,drive*6);
         CTRL[ctrl(slot,29)]>=.5 ? (
           drive_norm=max(.000001,soft_tanh(drive_boost));sample_l=soft_tanh(sample_l*drive_boost)/drive_norm;sample_r=soft_tanh(sample_r*drive_boost)/drive_norm;
@@ -695,28 +1249,55 @@ v=0;loop(active_voice_limit,
       env=VOICES[b+9];stage=VOICES[b+10]|0;
       stage!=0 ? (
         sus=VOICES[b+11];step=VOICES[b+13];
-        stage==1 ? (env+=step;env>=1?(env=1;d=CTRL[ctrl(slot,6)];stage=VOICES[b+26]?(VOICES[b+25]>0?4:2):(d>0?2:0);step=d>0?(1-sus)/(d*srate):(VOICES[b+26]?1:0););) :
+        stage==1 ? (env+=step;env>=1?(env=1;d=decay_time(slot);stage=VOICES[b+26]?(VOICES[b+25]>0?4:2):(d>0?2:0);step=d>0?(1-sus)/(d*srate):(VOICES[b+26]?1:0);
+          !VOICES[b+26] && SHAPE[slot*5+3] && d<=0 ? env=sus;);) :
         stage==2 ? (env-=step;env<=sus?(env=sus;VOICES[b+26]?(VOICES[b]=0;):(stage=0;););) :
-        stage==4 ? (VOICES[b+25]-=1;VOICES[b+25]<=0?(d=CTRL[ctrl(slot,6)];d>0?(stage=2;step=1/(d*srate);):(env=0;VOICES[b]=0;););) :
+        stage==4 ? (VOICES[b+25]-=1;VOICES[b+25]<=0?(d=decay_time(slot);d>0?(stage=2;step=(1-sus)/(d*srate);):VOICES[b+26]?(env=0;VOICES[b]=0;):(env=SHAPE[slot*5+3]?sus:1;stage=0;););) :
         stage==3 ? (env-=step;env<=0?(env=0;VOICES[b]=0;););
         VOICES[b+9]=env;VOICES[b+10]=stage;VOICES[b+13]=step;
       );
+      // An AHD preview can decay before the trim ends. Keep its silent
+      // timeline alive until the loop boundary, unless explicitly released.
+      !VOICES[b] && VOICES[b+29] && PREVIEW_LOOP[slot] && stage!=3 ? (
+        VOICES[b]=1;VOICES[b+9]=0;VOICES[b+10]=0;VOICES[b+13]=0;env=0;
+      );
+      // Shape the output only. Keep the legacy linear accumulator bit-exact.
+      shape_idx=slot*5;
+      stage==1 && SHAPE[shape_idx]!=0 ? env=curve01(env,.5+SHAPE[shape_idx]);
+      stage==2 && SHAPE[shape_idx+1]!=0 && sus<1 ? env=sus+(1-sus)*curve01((env-sus)/(1-sus),.5+SHAPE[shape_idx+1]);
+      stage==3 && SHAPE[shape_idx+2]!=0 && VOICES[b+28]>0 ? env=VOICES[b+28]*curve01(env/VOICES[b+28],.5+SHAPE[shape_idx+2]);
+      VOICES[b+30]=env;
       VOICES[voice(v,0)] ? (
         voice_start=VOICES[voice(v,17)];fade=1;region_len=max(1,endf-voice_start);fi=min(region_len,CTRL[ctrl(slot,17)]*srate);fo=min(region_len,CTRL[ctrl(slot,18)]*srate);
+        VOICES[voice(v,29)] && PREVIEW_LOOP[slot] ? (
+          ramp=max(1,srate*.002);
+          fade*=min(1,min(max(0,(pos-voice_start)/ramp),max(0,(endf-pos)/ramp)));
+        );
         fi>0&&pos<voice_start+fi ? (x=(pos-voice_start)/fi;fade=min(fade,curve01(x,CTRL[ctrl(slot,19)])););
         fo>0&&pos>endf-fo ? (x=(endf-pos)/fo;fade=min(fade,curve01(x,CTRL[ctrl(slot,20)])););
         VOICES[voice(v,22)]>0?(fade*=sin((1-VOICES[voice(v,22)]/max(1,VOICES[voice(v,21)]))*$pi*.5);VOICES[voice(v,22)]-=1;);
         VOICES[voice(v,23)]>0?(fade*=sin(min(1,VOICES[voice(v,24)]/VOICES[voice(v,23)])*$pi*.5);VOICES[voice(v,24)]+=1;);
-      c=ctrl(slot,0);gain=CTRL[c+1]*(CTRL[c+16]+(1-CTRL[c+16])*VOICES[b+6]/127);
-      pan=max(-1,min(1,CTRL[c+2]+PAN_STATE[slot]));left=cos((pan+1)*$pi/4);right=sin((pan+1)*$pi/4);
+      c=ctrl(slot,0);gain=(INVERT[slot]?-1:1)*CTRL[c+1]*(CTRL[c+16]+(1-CTRL[c+16])*VOICES[b+6]/127);
+      // Independent host automation for each MIDI slot, including ringing voices.
+      auto_param=11+3*slot;
+      // Keep the original multiplier path exact when the new offset is neutral.
+      gain_offset=slider(155+slot*6);
+      gain_offset==0 ? gain*=slider(auto_param)*.01 : (
+        level=clamp01(.5*sqrt(max(0,CTRL[c+1]*slider(auto_param)*.01))+gain_offset*.01);
+        gain=(INVERT[slot]?-1:1)*4*level*level*(CTRL[c+16]+(1-CTRL[c+16])*VOICES[b+6]/127);
+      );
+      pan=max(-1,min(1,CTRL[c+2]+PAN_STATE[slot]+(slider(auto_param+1)+slider(156+slot*6))*.01));left=cos((pan+1)*$pi/4);right=sin((pan+1)*$pi/4);
       out_l=sample_l*gain*left*env*fade*AUDIBLE_GAIN[slot];out_r=sample_r*gain*right*env*fade*AUDIBLE_GAIN[slot];
         SLOT_PEAK_L[slot]=max(SLOT_PEAK_L[slot],abs(out_l));SLOT_PEAK_R[slot]=max(SLOT_PEAK_R[slot],abs(out_r));
         out=VOICES[voice(v,8)]|0;spl(out*2)+=out_l;spl(out*2+1)+=out_r;
         // Keep each logical output's wet feeds separate so they can pass
         // through that output track's post-fader routing before reaching AUX.
-        send_gain=CTRL[ctrl(slot,22)];send_gain!=0?(spl(32+out*2)+=out_l*send_gain;spl(33+out*2)+=out_r*send_gain;);
-        send_gain=CTRL[ctrl(slot,23)];send_gain!=0?(spl(64+out*2)+=out_l*send_gain;spl(65+out*2)+=out_r*send_gain;);
-        b=voice(v,0);VOICES[b+20]>0?(VOICES[b+5]+=VOICES[b+19];VOICES[b+20]-=1;VOICES[b+20]<=0?VOICES[b+5]=VOICES[b+18];);VOICES[b+3]=pos+VOICES[b+5];
+        send_gain=clamp01(CTRL[ctrl(slot,22)]+slider(auto_tone+3)*.01);send_gain!=0?(spl(32+out*2)+=out_l*send_gain;spl(33+out*2)+=out_r*send_gain;);
+        send_gain=clamp01(CTRL[ctrl(slot,23)]+slider(auto_tone+4)*.01);send_gain!=0?(spl(64+out*2)+=out_l*send_gain;spl(65+out*2)+=out_r*send_gain;);
+        b=voice(v,0);VOICES[b+20]>0?(VOICES[b+5]+=VOICES[b+19];VOICES[b+20]-=1;VOICES[b+20]<=0?VOICES[b+5]=VOICES[b+18];);
+        auto_pitch=pitch_offset(slot);
+        locked ? VOICES[b+3]=pos+1/timeline_ratio : stretching ? VOICES[b+3]=pos+head_step/ratio :
+          VOICES[b+3]=pos+VOICES[b+5]*(auto_pitch==0?1:pow(2,auto_pitch/12));
       );
     );
   );

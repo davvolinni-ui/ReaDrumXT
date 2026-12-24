@@ -402,6 +402,7 @@ function M.reconcile(adapter, rack, options)
   local ok, failure = xpcall(function()
     local found = discover(adapter, rack.id, report)
     local use_bank_engine=options.engine=="sampler_bank"
+    local retiring={}
     -- Incremental sample loading passes a pad filter. Honor it during track
     -- creation so the first batch cannot create the entire drop synchronously.
     for _, spec in ipairs(desired_objects(rack, options.pad_ids, not use_bank_engine,options.ensure_aux)) do
@@ -424,7 +425,9 @@ function M.reconcile(adapter, rack, options)
       for object_key,track in pairs(found) do
         local tag=tags.read_track(adapter,track)
         if tag and ((tag.kind=="output" and not wanted[tag.object_id]) or (tag.kind=="bank" and not wanted_banks[tag.object_id])) then
-          adapter:delete_track(track);found[object_key]=nil;report.deleted_tracks=report.deleted_tracks+1;report.changed=true
+          if tag.kind=="bank" then retiring[tonumber(tag.object_id)+1]=track
+          else adapter:delete_track(track) end
+          found[object_key]=nil;report.deleted_tracks=report.deleted_tracks+1;report.changed=true
         end
       end
     end
@@ -476,6 +479,8 @@ function M.reconcile(adapter, rack, options)
       end
       report.bank_tracks=bank_tracks
       report.sampler_cache,report.sampler_engine=sampler_engine.reconcile(adapter.host,sequencer,rack,options.sampler_cache,bank_tracks,options.pad_ids)
+      require("ReaDrum.reaper.bank_automation").sync(adapter.host,rack,bank_tracks,options.previous_order,retiring)
+      for _,track in pairs(retiring) do adapter:delete_track(track) end
       report.changed=true
     else for _, pad in ipairs(rack.pads) do
       local requested=not options.pad_ids or options.pad_ids[pad.id]

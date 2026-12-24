@@ -17,6 +17,11 @@ M.PATH_CAP = 2048
 M.CONTROL_OFFSET = 34000
 M.CONTROL_WORDS = 30
 M.ENVELOPE_OFFSET = 35600
+M.TIMING_OFFSET = 35632
+M.SHAPE_OFFSET = 35700
+M.DRUM_ENV_OFFSET = 35800
+M.STRETCH_OFFSET = 35832
+M.DRUM_STRETCH_OFFSET = 35848
 M.AUDIO_MASK_OFFSET = 35200
 M.SLIDE_OFFSET = 35300
 M.LIVE_OFFSET = 35400
@@ -72,6 +77,7 @@ function M.bind(host,track,fx,bank,namespace)
       host.gmem_write(address+M.LIVE_OFFSET+slot*3,0)
       host.gmem_write(address+M.LIVE_OFFSET+slot*3+2,0)
       host.gmem_write(address+M.AUDITION_OFFSET+slot*4+3,0)
+      host.gmem_write(address+35948+slot,0)
     end
     host.gmem_write(address+M.SESSION_OFFSET,instance)
     return true
@@ -84,6 +90,18 @@ function M.meter(host, bank, slot, namespace)
   slot=integer(slot,"slot",0,15)
   local address=base(bank,namespace)+M.METER_OFFSET+slot*2
   return math.max(0,tonumber(host.gmem_read(address)) or 0),math.max(0,tonumber(host.gmem_read(address+1)) or 0)
+end
+
+function M.preview_loop(host,bank,slot,enabled,namespace)
+  attach(host)
+  host.gmem_write(base(bank,namespace)+35948+integer(slot,"slot",0,15),enabled and 1 or 0)
+end
+
+function M.playhead(host,bank,slot,namespace)
+  attach(host)
+  local address=base(bank,namespace)+36000
+  return tonumber(host.gmem_read(address+integer(slot,"slot",0,15))) or -1,
+    tonumber(host.gmem_read(address+16)) or 0
 end
 
 function M.live(host, bank, slot, namespace)
@@ -103,14 +121,19 @@ function M.control_revision(host,bank,slot,namespace)
   return math.floor((host.gmem_read(base(bank,namespace)+M.CONTROL_OFFSET+slot*M.CONTROL_WORDS)or 0)+0.5)
 end
 
-function M.audition(host, bank, slot, note, velocity, namespace)
+function M.audition(host, bank, slot, note, velocity, namespace, first, last)
   attach(host)
   slot=integer(slot,"slot",0,15)
   local address=base(bank,namespace)+M.AUDITION_OFFSET+slot*4
   local token=math.floor(host.gmem_read(address) or 0)%16777214+1
   host.gmem_write(address+1,integer(note,"note",0,127))
   host.gmem_write(address+2,integer(velocity,"velocity",1,127))
-  host.gmem_write(address+3,1)
+  if first then
+    local trim=base(bank,namespace)+35900+slot*2
+    host.gmem_write(trim,first)
+    host.gmem_write(trim+1,last)
+  end
+  host.gmem_write(address+3,first and 3 or 1)
   host.gmem_write(address,token)
   return token
 end
@@ -201,6 +224,27 @@ function M.publish_controls(host, bank, slot, controls, namespace)
   local envelope_address=base(bank,namespace)+M.ENVELOPE_OFFSET+slot*2
   host.gmem_write(envelope_address,integer(controls.envelope_mode or 0,"envelope_mode",0,1))
   host.gmem_write(envelope_address+1,clamp(finite(controls.hold_seconds or 0,"hold_seconds"),0,30))
+  local timing=base(bank,namespace)+M.TIMING_OFFSET+slot*2
+  host.gmem_write(timing,controls.invert_polarity and 1 or 0)
+  host.gmem_write(timing+1,clamp(finite(controls.pad_delay_ms or 0,"pad_delay_ms"),0,30))
+  local shape=base(bank,namespace)+M.SHAPE_OFFSET+slot*5
+  for i,key in ipairs({"attack_curve","decay_curve","release_curve"}) do
+    host.gmem_write(shape+i-1,clamp(finite(controls[key] or .5,key),0,1)-.5)
+  end
+  host.gmem_write(shape+3,controls.envelope_v2 and 1 or 0)
+  host.gmem_write(shape+4,clamp(finite(controls.hold_beats or 0,"hold_beats"),0,8))
+  local drum=base(bank,namespace)+M.DRUM_ENV_OFFSET+slot*2
+  host.gmem_write(drum,clamp(finite(controls.decay_beats or 0,"decay_beats"),0,8))
+  host.gmem_write(drum+1,controls.protect_transient and 1 or 0)
+  host.gmem_write(base(bank,namespace)+35932+slot,controls.piano_follow_pitch and 1 or 0)
+  host.gmem_write(base(bank,namespace)+M.STRETCH_OFFSET+slot,clamp(finite(controls.stretch_ratio or 1,"stretch_ratio"),.5,2))
+  -- Legacy values 0..2 retain linked pitch. Higher values opt into a
+  -- fixed clock (4..6) or carry source BPM above the sync flag.
+  local mode=controls.live_algorithm and (controls.live_algorithm-1) or (controls.stretch_v2 and 2 or controls.drum_stretch and 1 or 0)
+  if controls.timing_mode=="sync" then
+    mode=mode+8+8*math.floor(clamp(tonumber(controls.source_bpm) or 120,20,400)*100+.5)
+  elseif controls.timing_mode=="stretch" then mode=mode+4 end
+  host.gmem_write(base(bank,namespace)+M.DRUM_STRETCH_OFFSET+slot,mode)
   host.gmem_write(address,control_revision)
   return control_revision
 end

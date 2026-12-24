@@ -1,10 +1,10 @@
 -- @description ReaDrumXT - Drum Sampler and Polymetric Step Sequencer
--- @version 0.1.18
+-- @version 0.1.19
 -- @author davvolinni-ui
 -- @changelog
---   Speeds up loading existing kits and saves smaller kits. Newly saved kits require v0.1.18 or later.
---   Restores the saved bank and variation and fixes variation switching during playback.
---   Limits failed retries, keeps other pads loading and reports kit errors.
+--   Record pad and mixer automation in REAPER. Shift-right-click a control to show or hide its envelope.
+--   Move and swap pads across banks with their envelopes. Step locks take priority over filter and drive automation.
+--   Adds envelope presets, tempo-synced decay, transient protection and Snap C tuning.
 -- @link
 --   Support https://forum.cockos.com/showthread.php?t=310870
 --   Repository https://github.com/davvolinni-ui/ReaDrumXT
@@ -115,6 +115,8 @@ local function launch()
   local function close()
     if closed then return end
     closed=true
+    pcall(function()ui:finish_automation();ui:poll_automation(true)end)
+    pcall(function()require("ReaDrum.app.sampler").stop(ui)end)
     local active=reaper.EnumProjects(-1,"")
     for bound_project,binding in pairs(controllers) do
       if project_is_open(bound_project) and project_guid(bound_project)==binding.guid and
@@ -128,6 +130,7 @@ local function launch()
 
   local function loop()
     if not owns_runtime() then close();return end
+    ui:poll_automation()
     local loop_started=ui:perf_begin()
     local project_scan_started=ui:perf_begin()
     local active_project,active_path=reaper.EnumProjects(-1,"")

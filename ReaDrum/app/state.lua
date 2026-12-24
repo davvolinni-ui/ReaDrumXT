@@ -194,14 +194,18 @@ function M.default_fader_db(host)
   return (db==-3 or db==0) and db or -6
 end
 
-function M.new_rack(default_db)
+function M.fader_volume(default_db)
   -- Keep the historical value for unchanged preferences and legacy projects.
-  local volume=default_db==0 and .5 or default_db==-3 and .5*10^(-3/40) or .354
+  return default_db==0 and .5 or default_db==-3 and .5*10^(-3/40) or .354
+end
+
+function M.new_rack(default_db)
+  local volume=M.fader_volume(default_db)
   local ids = model.new_id_factory("readrum")
   local pads, lanes = {}, {}
   for index = 1, 128 do
     local pad = model.new_pad({ logical_index = index, name = string.format("Pad %03d", index), sample = false,
-      default_controls = { playback_mode = "one_shot", gate_release_ms = 10, envelope_enabled = false, legato_enabled = true, slide_retrigger = true, slide_crossfade_ms = 20,
+      default_controls = { preserve_duration=false, playback_mode = "one_shot", gate_release_ms = 10, envelope_enabled = false, legato_enabled = true, slide_retrigger = true, slide_crossfade_ms = 20,
         envelope_mode = "ahd", envelope_layout_version = 2, hold = 0, fade_in = 0, fade_out = 0, volume = volume },
     }, ids)
     pads[index] = pad
@@ -250,8 +254,10 @@ end
 function M.new_variation(pads, name, source, prefix)
   local ids = model.new_id_factory(prefix or ("readrum_variation_" .. os.time()))
   local lanes = {}
+  local by_pad={}
+  if source then for _,lane in ipairs(source.lanes) do by_pad[lane.pad_id]=lane end end
   for index, pad in ipairs(pads) do
-    local old = source and source.lanes[index]
+    local old = by_pad[pad.id]
     lanes[index] = model.new_lane(old and {
       pad_id=pad.id, step_count=old.step_count, division_num=old.division_num, division_den=old.division_den,
       phase=old.phase, swing=old.swing, defaults=old.defaults, steps=old.steps,

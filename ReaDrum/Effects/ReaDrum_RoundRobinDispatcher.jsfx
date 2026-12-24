@@ -383,7 +383,7 @@ function live_pad_emit(off,pad,input_note,vel,transpose,cents,pan,slide,shift,gl
   alloc(pad,input_note,voice);ACTIVESEQ[pad]=-(voice+1);ACTIVENOTE[pad]=output_note;
   bend=max(0,min(16383,floor(8192+cents*4096/100+.5)));
   base_pan=PADMAP[pad*PAD_WORDS+12];wanted_pan=pan==1001?base_pan:pan;pan_delta=max(-100,min(100,wanted_pan-base_pan));
-  midi_bus=floor(pad/16);midisend(note_at,0xE0|(pad%16),bend%128,floor(bend/128));glide>=0?midisend(note_at,0xB0|(pad%16),5,max(0,min(127,floor(glide*254+.5))));midisend(note_at,0xB0|(pad%16),10,max(1,min(127,floor(64+pan_delta*63/100+.5))));midisend(note_at,0xB0|(pad%16),68,LEGATO[pad]?127:0);midisend(note_at,0xB0|(pad%16),74,max(0,min(127,floor(shift*127+.5))));cut>=0?midisend(note_at,0xB0|(pad%16),20,max(0,min(127,floor(cut*127+.5))));res>=0?midisend(note_at,0xB0|(pad%16),21,max(0,min(127,floor(res*127+.5))));drive>=0?midisend(note_at,0xB0|(pad%16),22,max(0,min(127,floor(drive*127+.5))));midisend(note_at,0x90|(pad%16),output_note,vel);pad_flash(pad);
+  midi_bus=floor(pad/16);midisend(note_at,0xE0|(pad%16),bend%128,floor(bend/128));glide>=0?midisend(note_at,0xB0|(pad%16),5,max(0,min(127,floor(glide*254+.5))));midisend(note_at,0xB0|(pad%16),10,max(1,min(127,floor(64+pan_delta*63/100+.5))));midisend(note_at,0xB0|(pad%16),68,LEGATO[pad]==2?126:LEGATO[pad]?127:0);midisend(note_at,0xB0|(pad%16),74,max(0,min(127,floor(shift*127+.5))));cut>=0?midisend(note_at,0xB0|(pad%16),20,max(0,min(127,floor(cut*127+.5))));res>=0?midisend(note_at,0xB0|(pad%16),21,max(0,min(127,floor(res*127+.5))));drive>=0?midisend(note_at,0xB0|(pad%16),22,max(0,min(127,floor(drive*127+.5))));midisend(note_at,0x90|(pad%16),output_note,vel);pad_flash(pad);
 );
 function performance_emit(off,pad,input_note,vel,transpose,cents,pan,slide,shift,glide,cut,res,drive)local(chosen,b,i,t,voice)(
   voice=(slider88%16777214)+1;group_pick(pad);chosen=group_output_pad;
@@ -438,7 +438,7 @@ function stage_schedule(q0,q1)local(li,b,s,k,sp,cq,minq,found,ix,base,ok,pr,r,on
                 on=minq+STEPS[base+8]/960+r*4*STEPS[base+5]/STEPS[base+6];
                 note=max(0,min(127,ROOT_NOTE+STEPS[base+2]))+(STEPS[base+13]+100)*128;gate=STEPS[base]==2?0:STEPS[base]==3?-1:sp*STEPS[base+9]/PPM;
                 sens=max(1,LANES[b+11]/10000);deficit=max(0,(127-STEPS[base+1])/127);shift=max(0,min(1,(sens-1)*pow(deficit,1.5)));
-                pan_value=STEPS[base+3];shift>0?(pan_value<0?pan_value=pan_value-shift/1000:pan_value=pan_value+shift/1000);STEPS[base+14]?(pan_value+=2000;);
+                pan_value=STEPS[base+3];shift>0?(pan_value<0?pan_value=pan_value-shift/1000:pan_value=pan_value+shift/1000);STEPS[base+14]?(pan_value+=2000+4096*(STEPS[base+14]-1););
                 // A negative value means "inherit the sampler's current pad
                 // control".  Baking pad defaults into every sequenced note
                 // made live Drive/Cutoff/Resonance edits and resets appear
@@ -474,7 +474,7 @@ function stage_resolve_now()local(o,on,seq,note,vel,pan,gate,cut,res,drive,pad,r
   );
   !stage_fault;
 );
-function commit_staged(q0,q1)local(i,o,b,s,on,seq,pad,note,vel,pan,gate,off,cents,bend,d,token,newer,j,e,choke_at,note_at,did,slide,base_pan,wanted_pan,pan_delta)(
+function commit_staged(q0,q1)local(i,o,b,s,on,seq,pad,note,vel,pan,gate,off,cents,bend,d,token,newer,j,e,choke_at,note_at,did,slide,glide_ms,base_pan,wanted_pan,pan_delta)(
   stage_resolve_now();
   i=0;loop(stage_future_count,!stage_fault?(o=i*ONQ_WORDS;!on_push_seq(STAGE_FUTURE[o],STAGE_FUTURE[o+1],STAGE_FUTURE[o+2],STAGE_FUTURE[o+3],STAGE_FUTURE[o+4],STAGE_FUTURE[o+5],STAGE_FUTURE[o+6],STAGE_FUTURE[o+7],STAGE_FUTURE[o+8],STAGE_FUTURE[o+9],STAGE_FUTURE[o+10],STAGE_FUTURE[o+11])?stage_fault=1;);i+=1;);
   i=0;loop(stage_emit_count,!stage_fault?(o=i*ONQ_WORDS;gate=STAGE_EMIT[o+6];gate>0?(!off_push_seq(STAGE_EMIT[o]+gate,STAGE_EMIT[o+1],STAGE_EMIT[o+2],STAGE_EMIT[o+3]%128)?stage_fault=1;););i+=1;);
@@ -482,7 +482,7 @@ function commit_staged(q0,q1)local(i,o,b,s,on,seq,pad,note,vel,pan,gate,off,cent
     queue_seq=stage_seq;i=0;loop(lane_count,b=i*LANE_WORDS;s=i*SHADOW_LANE_WORDS;LANES[b+9]=SHADOW_LANES[s];LANES[b+10]=SHADOW_LANES[s+1];i+=1;);
     memset(LEGATO,0,128);
     i=0;loop(stage_off_count,o=i*OFFQ_WORDS;d=STAGE_OFF[o];seq=STAGE_OFF[o+1];pad=STAGE_OFF[o+2];token=seq+1;newer=0;j=0;loop(stage_emit_count,e=j*ONQ_WORDS;STAGE_EMIT[e+2]==pad&&STAGE_EMIT[e+5]>=1900&&abs(qn_sample(STAGE_EMIT[e])-qn_sample(d))<=1?newer=1;j+=1;);newer?(LEGATO[pad]=1;);ACTIVESEQ[pad]==token&&!newer?(off=qn_sample(d);off=max(0,min(samplesblock-1,off));midi_bus=floor(pad/16);midisend(off,0x80|(pad%16),STAGE_OFF[o+3],0);ACTIVESEQ[pad]=0;ACTIVENOTE[pad]=ROOT_NOTE;);i+=1;);
-i=0;loop(stage_emit_count,o=i*ONQ_WORDS;on=STAGE_EMIT[o];seq=STAGE_EMIT[o+1];pad=STAGE_EMIT[o+2];note=STAGE_EMIT[o+3];vel=STAGE_EMIT[o+4];off=qn_sample(on);off=max(0,min(samplesblock-1,off));vel<=0?(pad_choke(pad,off);):(cents=floor(note/128)-100;note=note%128;bend=max(0,min(16383,floor(8192+cents*4096/100+.5)));pan=STAGE_EMIT[o+5];slide=pan>=1900;slide?(pan-=2000;);shift=0;pan>=1001?(shift=max(0,min(1,pan-1001));pan=1001;):(pan_base=floor(pan);shift=max(0,min(1,(pan-pan_base)*1000));pan=pan_base;);gate=STAGE_EMIT[o+6];LEGATO[pad]=slide;choke_at=off>0?off-1:off;did=pad_apply_choke(pad,choke_at);note_at=(did||disc)&&off==0?min(samplesblock-1,1):off;base_pan=PADMAP[pad*PAD_WORDS+12];wanted_pan=pan==1001?base_pan:pan;pan_delta=max(-100,min(100,wanted_pan-base_pan));ACTIVESEQ[pad]=seq+1;ACTIVENOTE[pad]=note;midi_bus=floor(pad/16);midisend(note_at,$xE0|(pad%16),bend%128,floor(bend/128));midisend(note_at,$xB0|(pad%16),10,max(1,min(127,floor(64+pan_delta*63/100+.5))));midisend(note_at,$xB0|(pad%16),68,LEGATO[pad]?127:0);midisend(note_at,$xB0|(pad%16),74,max(0,min(127,floor(shift*127+.5))));STAGE_EMIT[o+7]>=0?(midisend(note_at,$xB0|(pad%16),20,max(0,min(127,floor(STAGE_EMIT[o+7]*127/PPM+.5)))););STAGE_EMIT[o+8]>=0?(midisend(note_at,$xB0|(pad%16),21,max(0,min(127,floor(STAGE_EMIT[o+8]*127/PPM+.5)))););STAGE_EMIT[o+9]>=0?(midisend(note_at,$xB0|(pad%16),22,max(0,min(127,floor(STAGE_EMIT[o+9]*127/PPM+.5)))););midisend(note_at,$x90|(pad%16),note,vel);pad_flash(pad);gate==0?(midisend(note_at,$x80|(pad%16),note,0);ACTIVESEQ[pad]=0;ACTIVENOTE[pad]=ROOT_NOTE;););i+=1;);
+i=0;loop(stage_emit_count,o=i*ONQ_WORDS;on=STAGE_EMIT[o];seq=STAGE_EMIT[o+1];pad=STAGE_EMIT[o+2];note=STAGE_EMIT[o+3];vel=STAGE_EMIT[o+4];off=qn_sample(on);off=max(0,min(samplesblock-1,off));vel<=0?(pad_choke(pad,off);):(cents=floor(note/128)-100;note=note%128;bend=max(0,min(16383,floor(8192+cents*4096/100+.5)));pan=STAGE_EMIT[o+5];glide_ms=floor(max(0,pan)/4096);pan-=4096*glide_ms;slide=pan>=1900;slide?(pan-=2000;);shift=0;pan>=1001?(shift=max(0,min(1,pan-1001));pan=1001;):(pan_base=floor(pan);shift=max(0,min(1,(pan-pan_base)*1000));pan=pan_base;);gate=STAGE_EMIT[o+6];LEGATO[pad]=slide;choke_at=off>0?off-1:off;did=pad_apply_choke(pad,choke_at);note_at=(did||disc)&&off==0?min(samplesblock-1,1):off;base_pan=PADMAP[pad*PAD_WORDS+12];wanted_pan=pan==1001?base_pan:pan;pan_delta=max(-100,min(100,wanted_pan-base_pan));ACTIVESEQ[pad]=seq+1;ACTIVENOTE[pad]=note;midi_bus=floor(pad/16);midisend(note_at,$xE0|(pad%16),bend%128,floor(bend/128));midisend(note_at,$xB0|(pad%16),10,max(1,min(127,floor(64+pan_delta*63/100+.5))));glide_ms>0?midisend(note_at,$xB0|(pad%16),5,max(1,min(127,floor(glide_ms*.254+.5))));midisend(note_at,$xB0|(pad%16),68,glide_ms>0?126:LEGATO[pad]?127:0);midisend(note_at,$xB0|(pad%16),74,max(0,min(127,floor(shift*127+.5))));STAGE_EMIT[o+7]>=0?(midisend(note_at,$xB0|(pad%16),20,max(0,min(127,floor(STAGE_EMIT[o+7]*127/PPM+.5)))););STAGE_EMIT[o+8]>=0?(midisend(note_at,$xB0|(pad%16),21,max(0,min(127,floor(STAGE_EMIT[o+8]*127/PPM+.5)))););STAGE_EMIT[o+9]>=0?(midisend(note_at,$xB0|(pad%16),22,max(0,min(127,floor(STAGE_EMIT[o+9]*127/PPM+.5)))););midisend(note_at,$x90|(pad%16),note,vel);pad_flash(pad);gate==0?(midisend(note_at,$x80|(pad%16),note,0);ACTIVESEQ[pad]=0;ACTIVENOTE[pad]=ROOT_NOTE;););i+=1;);
     due_offs(q0,q1);
   );
   stage_fault?(latch_stage_fault(););!stage_fault;
@@ -623,7 +623,7 @@ while(midirecv(off,m1,m2,m3))(
     st==224?(INPUT_BEND[ch]=(m2|0)+((m3|0)<<7)):
     st==176&&m2==5?(INPUT_GLIDE[ch]=m3*.5/127):
     st==176&&m2==10?(INPUT_PAN[ch]=(m3*200/127)-100):
-    st==176&&m2==68?(INPUT_SLIDE[ch]=m3>0):
+    st==176&&m2==68?(INPUT_SLIDE[ch]=(m3==126?2:m3>0)):
     st==176&&m2==74?(INPUT_SHIFT[ch]=max(0,min(1,m3/127))):
     st==176&&m2==20?(INPUT_CUTOFF[ch]=max(0,min(1,m3/127))):
     st==176&&m2==21?(INPUT_RESONANCE[ch]=max(0,min(1,m3/127))):

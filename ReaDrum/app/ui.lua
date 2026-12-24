@@ -1,5 +1,6 @@
 -- @noindex
 local state = require("ReaDrum.app.state")
+local sampler = require("ReaDrum.app.sampler")
 local model = require("ReaDrum.core.model")
 local theme = require("ReaDrum.app.theme")
 local ui_scale = require("ReaDrum.app.ui_scale")
@@ -50,7 +51,6 @@ local DEFAULTS = {
 -- shape regardless of sample length. Once moved, the decay handle stores and
 -- displays its actual time value against the playable sample timeline.
 local DEFAULT_AHD_DECAY_POSITION = 1.0
-local DEFAULT_ADSR_DECAY_POSITION = .40
 
 local ENVELOPE_TIME_MAX = {
   attack=envelope.ATTACK_MAX_SECONDS,
@@ -89,7 +89,7 @@ end
 
 local GRID_STEP_X,GRID_CELL_WIDTH,GRID_CELL_STRIDE=359,27,32
 local LANE_TOOLBAR_HEIGHT=24
-local WAVEFORM_PEAK_COUNT=4096
+local WAVEFORM_PEAK_COUNT=8192
 
 local PROPERTIES = {
   { label="Velocity", short="VEL", key="velocity", kind="int", min=1, max=127, default=100, format="%d" },
@@ -329,6 +329,10 @@ function UI:tooltip(text)
 end
 
 function UI:bind_app(app)
+  sampler.stop(self)
+  self.sampler=nil
+  self:finish_automation()
+  self.auto_target=nil
   if self.app and self.app.groove_preview then self.app:cancel_groove_preview(true) end
   self.app=app
   app.audition_notes=self.audition_enabled~=false
@@ -363,15 +367,17 @@ function UI:audition_pad(index, velocity, replace_voice, pitch_semitones)
   -- Piano editing is monophonic even when the pad itself is polyphonic.
   -- Release the prior preview request before queueing its replacement so
   -- rapid key presses cannot stack audition voices between UI frames.
-  if replace_voice then self:flush_audition(true) end
+  local controls=app:pad(index).default_controls or {}
+  local gated=controls.playback_mode=="gate" and controls.envelope_mode=="adsr" and (controls.envelope_enabled==true or controls.envelope_enabled==1)
+  if replace_voice or self.audition_active_pad then self:flush_audition(true) end
   if not app:audition_pad(index,velocity,pitch_semitones) then return false end
-  self.audition_active_pad=replace_voice and index or self.audition_active_pad
+  self.audition_active_pad=(replace_voice or gated) and index or false
+  self.audition_held=gated and r.ImGui_IsMouseDown(self.ctx,0)
   self.pad_flash_until[index]=r.time_precise()+.12
   -- One shared audition voice must have one note-off deadline. Keeping old
   -- deadlines lets a previous click release a newer trigger prematurely.
-  -- Pad/lane previews are one-shots. Piano replacement previews remain
-  -- short and monophonic so rapidly clicked keys cannot stack indefinitely.
-  self.audition_due=replace_voice and (r.time_precise()+.14) or false
+  -- Trigger-on-release buttons get a short preview, pressed pads follow the mouse.
+  self.audition_due=self.audition_active_pad and (r.time_precise()+.14) or false
   return true
 end
 
@@ -491,7 +497,7 @@ function UI:slider_double(label,value,minimum,maximum,format,step,width)
   return changed or wheel_changed,wheel_changed and wheel_value or next_value
 end
 
-function UI:wheel_box(id,value,minimum,maximum,step,format,width,integer,tooltip,default,click_action)
+function UI:wheel_box(id,value,minimum,maximum,step,format,width,integer,tooltip,default,click_action,drag_speed)
   local r,c=self.host,self.ctx
   r.ImGui_SetNextItemWidth(c,width or 64)
   local changed,next_value
@@ -506,7 +512,7 @@ function UI:wheel_box(id,value,minimum,maximum,step,format,width,integer,tooltip
     changed,next_value=r.ImGui_DragInt(c,"##"..id,integral,step or 1,minimum,maximum,format or "%d")
     changed=changed or normalized
   else
-    changed,next_value=r.ImGui_DragDouble(c,"##"..id,value,step or .01,minimum,maximum,format or "%.2f")
+    changed,next_value=r.ImGui_DragDouble(c,"##"..id,value,drag_speed or step or .01,minimum,maximum,format or "%.2f")
   end
   local wheel_changed,wheel_value=self:wheel_adjust(next_value,minimum,maximum,step or 1,integer~=false,false)
   if wheel_changed then changed,next_value=true,wheel_value end
@@ -514,6 +520,40 @@ function UI:wheel_box(id,value,minimum,maximum,step,format,width,integer,tooltip
   if r.ImGui_IsItemClicked and r.ImGui_IsItemClicked(c,1) and default~=nil then changed,next_value=default~=value,default end
   self:tooltip((tooltip or "Adjust value")..(click_action and "\nUse the mouse wheel to adjust" or "\nDrag left/right or use the mouse wheel")..(default~=nil and "\nRight-click to reset" or ""))
   return changed,next_value,left_clicked
+end
+
+function UI:load_kit()
+  if self.app:load_kit() then self:select_pad_for_interaction(self.app.selected_pad) end
+end
+
+function UI:focus_step(index,step)
+  self:select_pad_for_interaction(index)
+  self.app.selected_step=step
+  self.edit_focus="steps"
+end
+
+function UI:apply_history(action)
+  local app=self.app
+  local before=app.rack
+  local focus,anchor=app.selected_pad,self.pad_selection_anchor
+  app[action](app)
+  if app.rack==before then return end
+  local slots={}
+  for index,pad in ipairs(app.rack.pads) do slots[pad.id]=index end
+  local function remap(index)
+    local pad=before.pads[index]
+    return pad and slots[pad.id]
+  end
+  local target=remap(focus)
+  if not target then self:select_pad_for_interaction(app.selected_pad);return end
+  local selected={}
+  for _,index in ipairs(self:selected_pad_indices()) do
+    local slot=remap(index)
+    if slot then selected[slot]=true end
+  end
+  app:select_pad(target)
+  self.selected_pads=selected
+  self.pad_selection_anchor=remap(anchor) or target
 end
 
 function UI:shortcuts()
@@ -532,10 +572,14 @@ function UI:shortcuts()
   local function pressed(key_name)
     local key=r[key_name];return key and r.ImGui_IsKeyPressed(c,key(),false)
   end
-  if ctrl and pressed("ImGui_Key_Z") then app:undo();return end
-  if ctrl and pressed("ImGui_Key_Y") then app:redo();return end
+  if ctrl and pressed("ImGui_Key_Z") then self:apply_history("undo");return end
+  if ctrl and pressed("ImGui_Key_Y") then self:apply_history("redo");return end
   -- Flush deferred rack persistence before REAPER handles the project save.
   if ctrl and pressed("ImGui_Key_S") then app:save_if_due(true) end
+  if self.main_view=="sampler" then
+    if pressed("ImGui_Key_Escape") then sampler.toggle(self) end
+    return
+  end
   local duplicate_pressed=pressed("ImGui_Key_D")
   if duplicate_pressed and self.edit_focus=="steps" then
     -- ReaDrum owns bare D while its step editor is focused. Ask ReaImGui to
@@ -555,7 +599,7 @@ function UI:shortcuts()
   if pressed("ImGui_Key_RightArrow") then app.selected_step=math.min(app:lane().step_count,app.selected_step+1);return end
   if pressed("ImGui_Key_UpArrow") or pressed("ImGui_Key_DownArrow") then
     local delta=pressed("ImGui_Key_UpArrow") and -1 or 1
-    local index=math.max(1,math.min(#app.rack.pads,app.selected_pad+delta));app.rack.selected_bank=math.floor((index-1)/16)+1;app:select_pad(index);app:mark_dirty(false);return
+    local index=math.max(1,math.min(#app.rack.pads,app.selected_pad+delta));self:select_pad_for_interaction(index);app:mark_dirty(false);return
   end
   if pressed("ImGui_Key_F") then app:set_fill(not app.fill);return end
   if pressed("ImGui_Key_I") then self.info_open=not self.info_open;return end
@@ -565,7 +609,7 @@ function UI:shortcuts()
 end
 
 function UI:flush_audition(force)
-  local r,app=self.host,self.app;local release=self.audition_due and (force or r.time_precise()>=self.audition_due)
+  local r,app=self.host,self.app;local release=self.audition_due and (force or (self.audition_held and not r.ImGui_IsMouseDown(self.ctx,0)) or (not self.audition_held and r.time_precise()>=self.audition_due))
   if release then
     self.audition_due=false
     if self.audition_active_pad then app:release_pad_audition(self.audition_active_pad);self.audition_active_pad=false end
@@ -617,7 +661,7 @@ function UI:poll_played_pad()
     elseif follow and type(event.message)=="string" and #event.message>=3 then
       local status,note,velocity=event.message:byte(1,3)
       if (status&0xF0)==0x90 and velocity>0 and note<=127 then
-        local target=app:pad_for_midi_note(note);if target then app:select_pad(target) end
+        local target=app:pad_for_midi_note(note);if target then self:select_pad_for_interaction(target) end
       end
     end
   end
@@ -651,6 +695,43 @@ function UI:centered_text_button(id,text,width,height,color)
   return hit
 end
 
+-- Wave toolbar paths use a shared 24-unit viewBox and rounded strokes.
+function UI:wave_icon(draw,kind,cx,cy,ink)
+  local r=self.host
+  local function path(points)
+    local x,y
+    for i=1,#points,2 do
+      local u,v=cx+(points[i]-12)*.75,cy+(points[i+1]-12)*.75
+      if x then r.ImGui_DrawList_AddLine(draw,x,y,u,v,ink,1.65) end
+      r.ImGui_DrawList_AddCircleFilled(draw,u,v,.825,ink,8)
+      x,y=u,v
+    end
+  end
+  if kind=="previous" then path{15,5,8,12,15,19}
+  elseif kind=="next" then path{9,5,16,12,9,19}
+  elseif kind=="play" then path{6,4,20,12,6,20,6,4}
+  elseif kind=="stop" then r.ImGui_DrawList_AddRect(draw,cx-5,cy-5,cx+5,cy+5,ink,2,0,1.65)
+  elseif kind=="loop" then
+    path{3,11,3,9,4,7,6,6,20,6,17,3};path{20,6,17,9}
+    path{21,13,21,15,20,17,18,18,4,18,7,21};path{4,18,7,15}
+  elseif kind=="load" then
+    path{3,19,3,5,4,4,9,4,12,7,19,7,20,8,20,10}
+    path{3,19,6,11,22,11,19,19,3,19}
+  elseif kind=="trash" then
+    path{3,6,21,6};path{9,6,9,3,15,3,15,6}
+    path{5,6,6,20,7,21,17,21,18,20,19,6};path{10,10,10,17};path{14,10,14,17}
+  elseif kind=="reset" then
+    path{3,3,3,9,9,9}
+    local arc={}
+    for i=0,28 do
+      local a=math.rad(204+i*305/28)
+      arc[#arc+1]=12+9*math.cos(a);arc[#arc+1]=12+9*math.sin(a)
+    end
+    path(arc)
+  else return false end
+  return true
+end
+
 function UI:icon_button(id,kind,tooltip,width,height,selected,color,passive,boxed)
   local r,c=self.host,self.ctx
   width,height=width or 32,height or 30
@@ -671,9 +752,18 @@ function UI:icon_button(id,kind,tooltip,width,height,selected,color,passive,boxe
   local draw=r.ImGui_GetWindowDrawList(c)
   local cx,cy=(x1+x2)*.5,(y1+y2)*.5;local s=math.min(width,height)*.44
   local ink=color or (boxed and selected and (C.selected_text or C.text) or ((selected or held) and C.accent or (hovered and C.playhead or C.text)))
-  if kind=="oneshot" or kind=="play" then
+  if id:match("^##wave_") and self:wave_icon(draw,kind,cx,cy,ink) then
+    -- Drawn above.
+  elseif kind=="oneshot" or kind=="play" then
     -- One Shot is represented by a simple, familiar play trigger.
     r.ImGui_DrawList_AddTriangleFilled(draw,cx-s*.26,cy-s*.48,cx-s*.26,cy+s*.48,cx+s*.52,cy,ink)
+  elseif kind=="loop" then
+    for _,sign in ipairs({1,-1}) do
+      local dx,dy=sign*s*.58,sign*s*.38
+      r.ImGui_DrawList_AddLine(draw,cx-dx,cy,cx-dx,cy-dy,ink,1.6)
+      r.ImGui_DrawList_AddLine(draw,cx-dx,cy-dy,cx+dx*.65,cy-dy,ink,1.6)
+      r.ImGui_DrawList_AddTriangleFilled(draw,cx+dx*1.25,cy-dy,cx+dx*.45,cy-dy*.23,cx+dx*.45,cy-dy*1.77,ink)
+    end
   elseif kind=="stop" then
     r.ImGui_DrawList_AddRectFilled(draw,cx-s*.38,cy-s*.38,cx+s*.38,cy+s*.38,ink,1)
   elseif kind=="info" then
@@ -708,6 +798,15 @@ function UI:icon_button(id,kind,tooltip,width,height,selected,color,passive,boxe
     for i=0,3 do
       local height=s*(.28+i*.22);local ax=cx-s*.58+i*s*.36
       r.ImGui_DrawList_AddRectFilled(draw,ax,cy+s*.52-height,ax+s*.12,cy+s*.52,ink,1)
+    end
+  elseif kind=="sampler" then
+    for i,h in ipairs({.15,.37,.21,.52,.32,.18,.35,.14,.08}) do
+      local x=cx+(i-5)*s*.16
+      r.ImGui_DrawList_AddLine(draw,x,cy-h*s,x,cy+h*s,ink,1.6)
+    end
+    for _,offset in ipairs({-.39,.24}) do
+      local x=cx+offset*s
+      r.ImGui_DrawList_AddLine(draw,x,cy-.61*s,x,cy+.61*s,C.playhead,1.5)
     end
   elseif kind=="steps" then
     for i=0,3 do local ax=cx-s*.62+i*s*.41;r.ImGui_DrawList_AddRectFilled(draw,ax,cy-s*.23,ax+s*.27,cy+s*.23,i==0 and C.accent or ink,1) end
@@ -843,7 +942,7 @@ function UI:icon_button(id,kind,tooltip,width,height,selected,color,passive,boxe
   elseif kind=="item" then
     r.ImGui_DrawList_AddRect(draw,cx-s*.62,cy-s*.46,cx+s*.62,cy+s*.46,ink,2,0,1.5);for i=1,3 do local ax=cx-s*.62+i*s*.31;r.ImGui_DrawList_AddLine(draw,ax,cy-s*.46,ax,cy+s*.46,ink,1) end
   elseif kind=="previous" or kind=="next" then
-    local direction=kind=="previous" and -1 or 1
+    local direction=kind=="previous" and 1 or -1
     r.ImGui_DrawList_AddLine(draw,cx+direction*s*.28,cy-s*.45,cx-direction*s*.22,cy,ink,2)
     r.ImGui_DrawList_AddLine(draw,cx-direction*s*.22,cy,cx+direction*s*.28,cy+s*.45,ink,2)
   end
@@ -958,7 +1057,12 @@ function UI:apply_selected_pad_control_edit(edit,immediate)
   local app=self.app
   for _,index in ipairs(self:pad_control_targets()) do
     local pad=app:pad(index);local controls=pad.default_controls or {};pad.default_controls=controls
-    edit(controls,index);self:queue_live_pad_controls(index)
+    edit(controls,index)
+    local expected=controls.auto_gate_decay or controls.pending_ahd_decay
+    if expected and (controls.ahd_decay~=expected or controls.ahd_decay_beats) then
+      envelope.cancel_auto_ahd(controls)
+    end
+    self:queue_live_pad_controls(index)
   end
   -- Continuous controls are coalesced in UI:frame. The `immediate` argument
   -- remains part of the call contract, but no longer blocks the drag frame.
@@ -969,6 +1073,7 @@ function UI:apply_selected_pad_controls(values,immediate)
   if values.reverb_send~=nil then self.app:ensure_aux_track("aux_a") end
   if values.delay_send~=nil then self.app:ensure_aux_track("aux_b") end
   self:apply_selected_pad_control_edit(function(controls)
+    if values.playback_mode then controls.glide_auto_gate=nil end
     for key,value in pairs(values) do controls[key]=value end
   end,immediate)
 end
@@ -999,6 +1104,7 @@ function UI:select_pad_for_interaction(index,ctrl,shift)
   elseif ctrl then
     if self.selected_pads[index] then
       self.selected_pads[index]=nil
+      if app.selected_pad==index and next(self.selected_pads) then app:select_pad(self:selected_pad_indices()[1]) end
       -- Selection may be empty; focus deliberately remains on the last pad so
       -- the inspector and step editor always retain a valid target.
     else
@@ -1037,7 +1143,7 @@ function UI:handle_pad_interaction(index,clicked,audition_velocity)
     self.edit_focus="pads"
     -- Preserve a multi-selection only when the context-clicked pad is already
     -- part of it. Right-clicking any other pad starts a new one-pad selection.
-    if not self.selected_pads[index] then self.selected_pads={[index]=true} end
+    if not self.selected_pads[index] then self.selected_pads={[index]=true};self.pad_selection_anchor=index end
     app:select_pad(index)
     local mouse_x,mouse_y=r.ImGui_GetMousePos(c)
     self.pad_right_drag_base={}
@@ -1158,12 +1264,49 @@ function UI:lane_button(label,width,height,accent,selected,accentuator_enabled)
   return hit,badge_active,accent_hit
 end
 
+local automation=require("ReaDrum.app.automation")
+function UI:finish_automation() automation.finish(self) end
+function UI:poll_automation(closing) automation.poll(self,closing) end
+local automation_hint="\nShift + right-click to toggle automation envelope\nTeal dot = automation envelope exists"
+local knob_lanes={
+  ["##quick_engine_gate_release"]="gate_release",["##instrument_filter_type"]="filter_type",
+  ["##quick_engine_filter_cutoff"]="cutoff",["##quick_engine_filter_resonance"]="resonance",["##quick_engine_drive"]="drive",
+  ["##instrument_filter_cutoff_hz"]="cutoff",["##instrument_filter_resonance"]="resonance",["##instrument_drive"]="drive",
+  ["##padquicksenda"]="reverb_send",["##padquicksendb"]="delay_send",
+  ["##padquickgain"]="volume",["##padquickpan"]="pan",["##padquickpitch"]="pitch",
+  ["##instrument_volume"]="volume",["##instrument_pan"]="pan",["##instrument_pitch"]="pitch",
+  ["##docked_volume"]="volume",["##docked_pan"]="pan",["##docked_transpose"]="pitch",["##docked_tune"]="tune",
+  ["##mastervolume"]="volume",["##masterpan"]="pan",
+}
+
+function UI:automation_or_reset(key,index,track)
+  local r,c=self.host,self.ctx
+  if not (r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1)) then return false end
+  local _,shift=self:key_modifiers()
+  if not shift then return true end
+  automation.toggle(self.app,key,index,track)
+  return false
+end
+
 function UI:knob(id,label,value,default,size,options)
   local r,c=self.host,self.ctx
   options=options or {}
   local minimum=options.minimum or 0
   local maximum=options.maximum or 1
   local range=maximum-minimum
+  local gesture,auto_env
+  local lane=options.automation_key or knob_lanes[id]
+  if lane then
+    local scale=1
+    if id=="##mastervolume" then scale=.5
+    elseif id=="##instrument_pitch" then scale=1/160
+    elseif id=="##docked_tune" or (id=="##padquickpitch" and self.pad_pitch_mode=="tune") then lane="tune";scale=100 end
+    local index,track
+    if options.automation_track then track=options.automation_track
+    elseif id:match("^##master") then track=self.app:master_track() else index=options.pad_index or self.app.selected_pad end
+    gesture,value,auto_env=automation.control(self,id,lane,index,track,value,scale)
+    value=math.max(minimum,math.min(maximum,value))
+  end
   size=size or 52
   r.ImGui_BeginGroup(c)
   local x,y=r.ImGui_GetCursorScreenPos(c)
@@ -1187,7 +1330,13 @@ function UI:knob(id,label,value,default,size,options)
     new_value=math.max(minimum,math.min(maximum,(self.knob_start[id] or value)-dy/180*range))
     changed=math.abs(new_value-value)>0.000001
   elseif hovered and not options.context_menu and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then
-    new_value=default or .5; changed=math.abs(new_value-value)>0.000001
+    if shift and lane then
+      if options.automation_track then automation.toggle(self.app,lane,nil,options.automation_track)
+      elseif id:match("^##master") then automation.toggle(self.app,lane,nil,self.app:master_track())
+      else automation.toggle(self.app,lane,options.pad_index or self.app.selected_pad) end
+    else
+      new_value=default or .5; changed=math.abs(new_value-value)>0.000001
+    end
   elseif hovered and r.ImGui_IsMouseDoubleClicked and r.ImGui_IsMouseDoubleClicked(c,0) then
     new_value=default or .5; changed=math.abs(new_value-value)>0.000001
   elseif hovered and r.ImGui_GetMouseWheel then
@@ -1205,6 +1354,10 @@ function UI:knob(id,label,value,default,size,options)
       -- inspector. Restore its pre-gesture position so only the knob moves.
       if r.ImGui_SetScrollY and self.knob_scroll[id] then r.ImGui_SetScrollY(c,self.knob_scroll[id]) end
     end
+  end
+  if gesture then
+    new_value=automation.reachable(gesture,new_value)
+    changed=automation.edit(self,gesture,changed,new_value,active and self.knob_shift_action~=id)
   end
   if hovered and r.ImGui_GetScrollY and (not r.ImGui_GetMouseWheel or r.ImGui_GetMouseWheel(c)==0) then self.knob_scroll[id]=r.ImGui_GetScrollY(c) end
   local draw=r.ImGui_GetWindowDrawList(c); local cx,cy=x+size/2,y+size/2
@@ -1251,6 +1404,7 @@ function UI:knob(id,label,value,default,size,options)
     local tw,th=r.ImGui_CalcTextSize(c,options.inside_label)
     r.ImGui_DrawList_AddText(draw,cx-tw*.5,cy-th*.5,C.text,options.inside_label)
   end
+  automation.indicator(self,auto_env)
   local shown=options.formatter and options.formatter(new_value) or string.format("%.0f",new_value*100)
   local show_wheel_value=hovered and (self.knob_value_until[id] or 0)>(r.time_precise and r.time_precise() or 0)
   if active or show_wheel_value then
@@ -1259,6 +1413,9 @@ function UI:knob(id,label,value,default,size,options)
     elseif r.ImGui_SetTooltip then r.ImGui_SetTooltip(c,shown) end
   end
   local label_clicked=false
+  if hovered and lane and not active and not show_wheel_value then
+    self:tooltip(label.." "..shown.."\nRight-click to reset"..automation_hint..(options.shift_hint and "\nShift + click: "..options.shift_hint or ""))
+  end
   if not options.hide_label then
     local lw,lh=r.ImGui_CalcTextSize(c,label)
     r.ImGui_SetCursorPosX(c,r.ImGui_GetCursorPosX(c)+math.max(0,(size-lw)/2))
@@ -1279,8 +1436,10 @@ function UI:knob(id,label,value,default,size,options)
   return changed,new_value,label_clicked
 end
 
-function UI:pan_slider(id,value,width)
+function UI:pan_slider(id,value,width,index,track)
   local r,c=self.host,self.ctx
+  local gesture,auto_env
+  gesture,value,auto_env=automation.control(self,id,"pan",index,track,value)
   r.ImGui_SetNextItemWidth(c,width or -1)
   local changed,next_value=r.ImGui_SliderDouble(c,id,value,0,1,"")
   local wheel=r.ImGui_IsItemHovered(c) and r.ImGui_GetMouseWheel and r.ImGui_GetMouseWheel(c) or 0
@@ -1289,7 +1448,8 @@ function UI:pan_slider(id,value,width)
   local wheel_changed,wheel_value=self:wheel_adjust(next_value,0,1,.025,false,false)
   if wheel_changed then changed,next_value=true,wheel_value end
   if wheel~=0 then self.knob_value_until[id]=(r.time_precise and r.time_precise() or 0)+.8 end
-  if r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then changed,next_value=next_value~=.5,.5 end
+  if self:automation_or_reset("pan",index,track) then changed,next_value=next_value~=.5,.5 end
+  next_value=automation.reachable(gesture,next_value)
   local x1,y1=r.ImGui_GetItemRectMin(c);local x2,y2=r.ImGui_GetItemRectMax(c)
   r.ImGui_DrawList_AddLine(r.ImGui_GetWindowDrawList(c),(x1+x2)*.5,y1+2,(x1+x2)*.5,y2-2,C.text,1)
   local amount=math.floor(math.abs((next_value-.5)*200)+.5)
@@ -1299,7 +1459,9 @@ function UI:pan_slider(id,value,width)
   if active or show_wheel then
     if r.ImGui_BeginTooltip and r.ImGui_EndTooltip then r.ImGui_BeginTooltip(c);r.ImGui_Text(c,shown);r.ImGui_EndTooltip(c)
     elseif r.ImGui_SetTooltip then r.ImGui_SetTooltip(c,shown) end
-  else self:tooltip("Pan — mouse wheel\nRight-click to center") end
+  else self:tooltip("Pan — mouse wheel\nRight-click to center"..automation_hint) end
+  automation.indicator(self,auto_env)
+  changed=automation.edit(self,gesture,changed,next_value,active)
   return changed,next_value
 end
 
@@ -1602,7 +1764,24 @@ function UI:top_toolbar()
   end
   local toolbar_width=r.ImGui_GetContentRegionAvail(c)
   local toolbar_left=r.ImGui_GetCursorScreenPos(c)
-  local wrapped=false
+  -- Budget both edge icons before positioning the middle group. Using a
+  -- previous frame's width here can strand More on a row of its own.
+  local label_width=r.ImGui_CalcTextSize(c,"GLOBAL")
+  local compact=toolbar_width<1154+label_width+92
+  local gap=compact and 3 or 7
+  local transport_gap=compact and 5 or 10
+  local divider_width=2*gap+1
+  local edge=compact and 38 or 42
+  local actions=167+transport_gap+divider_width+323
+  local globals=26+1+40+3+26+1+60+3+56+3+78+275+divider_width+32
+  local middle_width=actions+divider_width+globals
+  local show_label=toolbar_width>=middle_width+label_width+5+2*edge+8
+  if show_label then middle_width=middle_width+label_width+5 end
+  local two_rows=toolbar_width<middle_width+2*edge+8
+  if two_rows then
+    show_label=toolbar_width>=globals+label_width+5+2*edge+8
+    middle_width=math.max(actions,globals+(show_label and label_width+5 or 0))
+  end
   local function tight(spacing) r.ImGui_SameLine(c,0,spacing or 3) end
   local row_y=r.ImGui_GetCursorPosY(c)
   local function icon_y() r.ImGui_SetCursorPosY(c,row_y+1) end
@@ -1610,39 +1789,39 @@ function UI:top_toolbar()
   local function wrap_toolbar(next_width)
     if next_width and r.ImGui_GetItemRectMax(c)-toolbar_left+next_width>toolbar_width then
       row_y=r.ImGui_GetCursorPosY(c)
-      wrapped=true
       return true
     end
     return false
   end
   local function divider(next_width)
     if wrap_toolbar(next_width) then return end
-    r.ImGui_SameLine(c,0,7)
+    r.ImGui_SameLine(c,0,gap)
     icon_y()
     local x,y=r.ImGui_GetCursorScreenPos(c)
     r.ImGui_Dummy(c,1,30)
     r.ImGui_DrawList_AddLine(r.ImGui_GetWindowDrawList(c),x,y+6,x,y+24,C.border,1)
-    r.ImGui_SameLine(c,0,7);icon_y()
+    r.ImGui_SameLine(c,0,gap);icon_y()
   end
   if self:icon_button("##toggleinfo","lanes","Variations and lane tools",34,32,self.info_open) then self.info_open=not self.info_open end
-  -- Center the complete middle toolbar from its measured rendered width. This
-  -- stays correct as controls are added, removed, or resized.
-  local middle_width=self.toolbar_middle_width or 1120
-  r.ImGui_SameLine(c,math.max(42,(toolbar_width-middle_width)*.5))
+  r.ImGui_SameLine(c,math.max(edge,(toolbar_width-middle_width)*.5))
   r.ImGui_SetCursorPosY(c,row_y+1)
   r.ImGui_BeginGroup(c)
   local mixer_view=self.main_view=="mixer"
   if self:icon_button("##main_view_toggle",mixer_view and "steps" or "mixer",mixer_view and "Switch to sequencer" or "Switch to mixer",32,30,false) then
+    sampler.stop(self)
     self.main_view=mixer_view and "sequencer" or "mixer"
   end
-  tight(10)
+  tight()
+  local wave_open=self.main_view=="sampler"
+  if self:icon_button("##sampler_view",wave_open and "steps" or "sampler",wave_open and "Switch to sequencer" or "Sampler • edit pad waveform",32,30,false) then sampler.toggle(self) end
+  tight(transport_gap)
   local playing=(r.GetPlayState() & 1)~=0
   if self:icon_button("##transport",playing and "stop" or "play",playing and "Stop" or "Play",34,30,playing,playing and C.active or nil) then
     if playing then r.OnStopButton() else r.OnPlayButton() end
   end
   local can_undo=#app.undo_stack>0 or app.dirty;local can_redo=#app.redo_stack>0
-  tight();if self:icon_button("##undo","undo","Undo",30,30,false,can_undo and C.playhead or C.muted,not can_undo) then app:undo() end
-  tight();if self:icon_button("##redo","redo","Redo",30,30,false,can_redo and C.playhead or C.muted,not can_redo) then app:redo() end
+  tight();if self:icon_button("##undo","undo","Undo",30,30,false,can_undo and C.playhead or C.muted,not can_undo) then self:apply_history("undo") end
+  tight();if self:icon_button("##redo","redo","Redo",30,30,false,can_redo and C.playhead or C.muted,not can_redo) then self:apply_history("redo") end
   divider()
   local variations={}; for _,v in ipairs(app:pattern().variations) do variations[#variations+1]=v.name end
   field_y()
@@ -1675,9 +1854,12 @@ function UI:top_toolbar()
     local hosted=app.rack.playback_mode~="continuous"
     tight();icon_y();if toolbar_tab("host","HOST",52,hosted,hosted and "Host playback is active: REAPER MIDI/items trigger pads; live pattern playback is disabled." or "Enable host playback so REAPER MIDI/items trigger pads without live pattern playback.") then app:set_playback_mode(hosted and "continuous" or "events") end
     local lane=app:lane()
-    divider(365)
-    field_y();r.ImGui_TextDisabled(c,"GLOBAL")
-    tight(5);icon_y();self:icon_button("##stepsicon","steps",nil,26,30,false,C.muted,true)
+    if two_rows then row_y=r.ImGui_GetCursorPosY(c) else divider() end
+    if show_label then
+      field_y();r.ImGui_TextDisabled(c,"GLOBAL")
+      tight(5)
+    end
+    icon_y();self:icon_button("##stepsicon","steps","Global step count",26,30,false,C.muted,true)
     tight(1);field_y();local changed,value=self:wheel_box("globalsteps",lane.step_count,1,64,1,"%d",40,true,"Variation steps — mouse wheel",16)
     if changed then
       for _,item in ipairs(app:variation().lanes) do resize_lane(item,value) end
@@ -1709,7 +1891,7 @@ function UI:top_toolbar()
     if self:button(groove_label.."##groove_select",78,30,selected_groove and C.selected or nil) then r.ImGui_OpenPopup(c,"##groove_browser") end
     self:tooltip("Groove: "..groove_name.."\nSingle-click previews; double-click applies")
     self:groove_browser()
-    if not wrap_toolbar(280) then tight(3) end
+    if not wrap_toolbar(275+divider_width+32+edge) then tight(3) end
     field_y();changed,value=self:wheel_box("accentmultiplier",app.rack.accent_multiplier or 130,100,200,1,"A %d%%",56,true,"Accent multiplier — mouse wheel",130)
     if changed then app.rack.accent_multiplier=value;app:mark_dirty(false) end
     tight(3);field_y();changed,value=self:wheel_box("globalgate",app.rack.global_gate_scale or 100,0,200,1,"G %d%%",56,true,"Global Gate scale — mouse wheel",100)
@@ -1725,12 +1907,12 @@ function UI:top_toolbar()
       app.rack.accentuator.enabled=true;app:mark_dirty(false);r.ImGui_OpenPopup(c,"##accentuator_popup")
     end
     self:gain_lfo_popup()
-    divider(88)
+    divider()
     if self:icon_button("##toolbar_utilities","more","More: Save, Load and Preferences",32,30,false) then r.ImGui_OpenPopup(c,"##toolbar_utilities_popup") end
     local open_preferences=false
     if r.ImGui_BeginPopup(c,"##toolbar_utilities_popup") then
       if r.ImGui_MenuItem(c,"Save kit") then app:save_kit() end
-      if r.ImGui_MenuItem(c,"Load kit") then app:load_kit() end
+      if r.ImGui_MenuItem(c,"Load kit") then self:load_kit() end
       if r.ImGui_MenuItem(c,"Collect samples into project…") then app:collect_project_samples() end
       self:tooltip("Copy and verify used samples beside the saved project.\nShare the entire project folder. On another computer, launch ReaDrum once and save before closing its window.")
       r.ImGui_Separator(c)
@@ -1805,8 +1987,6 @@ function UI:top_toolbar()
       r.ImGui_EndPopup(c)
     end
     r.ImGui_EndGroup(c)
-    local middle_x1=r.ImGui_GetItemRectMin(c);local middle_x2=r.ImGui_GetItemRectMax(c)
-    if not wrapped then self.toolbar_middle_width=math.max(1,middle_x2-middle_x1) end
     r.ImGui_SameLine(c,toolbar_width-34);r.ImGui_SetCursorPosY(c,row_y)
     if self:icon_button("##togglepads","pads","Pad inspector",34,32,self.inspector_open) then self.inspector_open=not self.inspector_open end
   r.ImGui_Separator(c)
@@ -1846,7 +2026,7 @@ function UI:info_panel(height)
     if self.info_tab=="variations" then
       r.ImGui_TextDisabled(c,"VARIATIONS")
       for index,variation in ipairs(app:pattern().variations) do
-        local selected=index==app.variation_index;local variation_lane=variation.lanes[app.selected_pad]
+        local selected=index==app.variation_index;local variation_lane=app:lane(app.selected_pad,variation)
         local label=string.format("%d   %-13s  %2d  1/%d##variationrow%d",index,variation.name:sub(1,13),variation_lane.step_count,variation_lane.division_den,index)
         if self:button(label,210,25,selected and C.selected or C.panel2) then app:select_variation(index) end
       end
@@ -2122,6 +2302,7 @@ function UI:process_pending_pad_drop()
   local pending=self.pending_pad_drop;if not pending then return end
   self.pending_pad_drop=nil
   if pending.kind=="move" then
+    self:flush_audition(true)
     local destinations=self.app:move_pads(pending.sources,pending.start_index)
     if destinations then
       self.selected_pads={};for _,slot in ipairs(destinations) do self.selected_pads[slot]=true end
@@ -2129,6 +2310,7 @@ function UI:process_pending_pad_drop()
     end
   elseif pending.kind=="samples" then
     local loaded,loaded_count,overflow=self.app:load_sample_paths(pending.start_index,pending.paths)
+    if loaded and self.app.selected_pad then self:select_pad_for_interaction(self.app.selected_pad) end
     if not loaded then
       self.drop_error=self.app.status or "Samples could not be loaded"
       self.drop_error_color=C.red
@@ -2244,7 +2426,7 @@ local function available_note_span(lane,start_index,ignore)
 end
 
 local function clear_piano_note(step)
-  step.enabled=false;step.cut=false;step.slide=false;step.pitch_semitones=0;step.pitch_cents=0;step.gate=100
+  step.enabled=false;step.cut=false;step.slide=false;step.glide_ms=nil;step.auto_glide=nil;step.glide_extension=nil;step.pitch_semitones=0;step.pitch_cents=0;step.gate=100
 end
 
 local function trim_piano_overlaps(lane,first,last,ignore)
@@ -2391,14 +2573,14 @@ function UI:sequence_grid(height)
       end
       r.ImGui_SameLine(c);local steps_changed,steps_value=self:wheel_box("lanesteps"..index,lane.step_count,1,64,1,"%d",38,true,"Lane steps",16)
       if r.ImGui_IsItemHovered(c) and r.ImGui_GetMouseWheel and r.ImGui_GetMouseWheel(c)~=0 then self.sequence_wheel_consumed=true end
-      if steps_changed then resize_lane(lane,steps_value);app:select_pad(index);app.selected_step=math.min(app.selected_step,lane.step_count);app:mark_dirty(false) end
+      if steps_changed then resize_lane(lane,steps_value);self:select_pad_for_interaction(index);app.selected_step=math.min(app.selected_step,lane.step_count);app:mark_dirty(false) end
       r.ImGui_SameLine(c)
       local selected_division=division_index(lane)
       local division_changed,division_value=self:wheel_box("lanediv"..index,selected_division,1,#DIVISIONS,1,DIVISIONS[selected_division][1],48,true,"Lane division",3)
       if r.ImGui_IsItemHovered(c) and r.ImGui_GetMouseWheel and r.ImGui_GetMouseWheel(c)~=0 then self.sequence_wheel_consumed=true end
       if division_changed then
         local division=DIVISIONS[division_value]
-        lane.division_num,lane.division_den=division[2],division[3];app:select_pad(index);app:mark_dirty(false)
+        lane.division_num,lane.division_den=division[2],division[3];self:select_pad_for_interaction(index);app:mark_dirty(false)
       end
       local _,row_top=r.ImGui_GetItemRectMin(c);local _,row_bottom=r.ImGui_GetItemRectMax(c)
       -- This clip exists to protect the fixed lane controls horizontally.
@@ -2453,34 +2635,31 @@ function UI:sequence_grid(height)
         local origin_lane_x_hovered=self.paint_active and self.paint_lane==index and frame_mouse_x>=cell_x1 and frame_mouse_x<cell_x1+GRID_CELL_STRIDE
         local right_begin=hovered and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1)
         if begin_paint and frame_ctrl then
-          app:select_pad(index);app.selected_step=step_index;self.edit_focus="steps"
+          self:focus_step(index,step_index)
           self.paint_active=true;self.paint_button=0;self.paint_lane=index;self.paint_last_step=step_index
           self.paint_value=false;self.paint_accent=false;self.paint_clear=true
           lane.steps[step_index]=model.new_step();app:mark_dirty(false)
         elseif begin_paint and frame_shift then
-          app:select_pad(index);app.selected_step=step_index;self.edit_focus="steps"
+          self:focus_step(index,step_index)
           step.cut=not step.cut;step.enabled=false;step.accent=false;step.pitch_semitones=0;step.pitch_cents=0;step.gate=100;app:mark_dirty(false)
         elseif begin_paint and frame_alt then
-          app:select_pad(index);app.selected_step=step_index
-          self.edit_focus="steps"
+          self:focus_step(index,step_index)
           self.paint_active=true;self.paint_button=0;self.paint_lane=index;self.paint_last_step=step_index
           self.paint_accent=accented and "off" or "on";self.paint_value=true;self.paint_clear=false
           step.enabled=true;step.cut=false;step.accent=self.paint_accent=="on";app:mark_dirty(false)
         elseif right_begin then
-          app:select_pad(index); app.selected_step=step_index
-          self.edit_focus="steps"
+          self:focus_step(index,step_index)
           self.paint_value=true;self.paint_active=true;self.paint_button=1;self.paint_lane=index;self.paint_last_step=step_index;self.paint_accent=accented and "off" or "on";self.paint_clear=false
           step.enabled=true;step.cut=false;step.accent=self.paint_accent=="on";app:mark_dirty(false)
         elseif begin_paint then
-          app:select_pad(index); app.selected_step=step_index
-          self.edit_focus="steps"
+          self:focus_step(index,step_index)
           self.paint_value=not step.enabled; self.paint_active=true;self.paint_button=0;self.paint_lane=index;self.paint_last_step=step_index;self.paint_accent=false;self.paint_clear=false
           if self.paint_value then truncate_sustain_before(lane,step_index) end
           step.enabled=self.paint_value;step.cut=false;step.accent=false
           if not self.paint_value then step.pitch_semitones=0;step.pitch_cents=0;step.gate=100 end
           app:mark_dirty(false)
         elseif self.paint_active and self.paint_lane==index and r.ImGui_IsMouseDown(c,self.paint_button) and origin_lane_x_hovered then
-          app:select_pad(index); app.selected_step=step_index
+          self:focus_step(index,step_index)
           if self.paint_value then truncate_sustain_before(lane,step_index) end
           if self:apply_step_paint(lane,step_index) then app:mark_dirty(false) end
         end
@@ -2563,6 +2742,84 @@ function UI:sequence_grid(height)
   self:end_panel(visible)
 end
 
+-- Peak arrays remain compatible with the combined waveform used by pad tiles.
+-- Stereo sources also retain their individual channel peaks for the editor.
+local function read_waveform_peaks(r,source,rate,offset,channels,count)
+  local buffer=r.new_array(count*channels*2)
+  local packed=r.PCM_Source_GetPeaks(source,rate,offset,channels,count,0,buffer)
+  local got=(packed or 0)&0xFFFFF
+  if got<=0 then return nil end
+  local values=buffer.table and buffer.table(1,count*channels*2) or {}
+  local result={channels=channels==2 and {{},{}} or nil,range={lo={},hi={}},
+    channel_ranges=channels==2 and {{lo={},hi={}},{lo={},hi={}}} or nil}
+  local nonzero=false
+  for sample=1,got do
+    local peak,lowest,highest=0,0,0
+    local base=(sample-1)*channels
+    for channel=1,channels do
+      local high=values[base+channel] or 0
+      local low=values[count*channels+base+channel] or 0
+      local amplitude=math.max(math.abs(high),math.abs(low))
+      peak=math.max(peak,amplitude)
+      lowest=math.min(lowest,low);highest=math.max(highest,high)
+      if result.channels then
+        result.channels[channel][sample]=amplitude
+        result.channel_ranges[channel].lo[sample]=math.min(0,low)
+        result.channel_ranges[channel].hi[sample]=math.max(0,high)
+      end
+    end
+    result.range.lo[sample]=lowest;result.range.hi[sample]=highest
+    result[sample]=peak
+    if peak>0 then nonzero=true end
+  end
+  return result,nonzero
+end
+
+-- Extract a higher-density window after zoom settles. Only one detail window
+-- is retained, and source decoding stays outside the drawing path.
+function UI:request_waveform_detail(path,first,last)
+  if type(path)~="string" or last-first>=.5 then
+    self.waveform_detail_request=nil
+    return nil
+  end
+  local detail=self.waveform_detail
+  if detail and detail.path==path and first>=detail.first and last<=detail.last then return detail end
+  local now=self.host.time_precise()
+  if self.waveform_detail_retry and self.waveform_detail_retry.path==path and now<self.waveform_detail_retry.at then return nil end
+  local request=self.waveform_detail_request
+  if not request or request.path~=path or math.abs(request.first-first)>.00001 or math.abs(request.last-last)>.00001 then
+    self.waveform_detail_request={path=path,first=first,last=last,ready=now+.18}
+  end
+  return nil
+end
+
+function UI:process_waveform_detail()
+  local r=self.host
+  local request=self.waveform_detail_request
+  if not request or r.time_precise()<request.ready then return end
+  self.waveform_detail_request=nil
+  if not (r.PCM_Source_CreateFromFile and r.PCM_Source_GetPeaks and r.new_array) then return end
+  local source=r.PCM_Source_CreateFromFile(request.path)
+  if not source then return end
+  local ok,result=pcall(function()
+    local duration=r.GetMediaSourceLength(source)
+    if not duration or duration<=0 then return nil end
+    local channels=math.max(1,math.floor((r.GetMediaSourceNumChannels and r.GetMediaSourceNumChannels(source)) or 1))
+    local span=request.last-request.first
+    local first=math.max(0,request.first-span*.5)
+    local last=math.min(1,request.last+span*.5)
+    local count=WAVEFORM_PEAK_COUNT
+    local peaks=read_waveform_peaks(r,source,count/(duration*(last-first)),first*duration,channels,count)
+    if peaks then return {path=request.path,first=first,last=last,points=peaks} end
+  end)
+  if r.PCM_Source_Destroy then r.PCM_Source_Destroy(source) end
+  if ok and result then
+    self.waveform_detail=result;self.waveform_detail_retry=nil
+  else
+    self.waveform_detail_retry={path=request.path,at=r.time_precise()+5}
+  end
+end
+
 function UI:sample_waveform_points(path,defer_analysis)
   local r=self.host
   local points=self.waveform_cache[path or ""]
@@ -2604,23 +2861,35 @@ function UI:step_waveform_job(path)
     job={source=source,duration=duration,channels=channels,count=WAVEFORM_PEAK_COUNT,building=false}
     self.waveform_jobs[path]=job
   end
-  local function extract()
-    local count,channels=job.count,job.channels
-    local buffer=r.new_array(count*channels*2)
-    local packed=r.PCM_Source_GetPeaks(job.source,count/job.duration,0,channels,count,0,buffer)
-    local got=(packed or 0)&0xFFFFF
-    if got<=0 then return false end
-    local values=buffer.table and buffer.table(1,count*channels*2) or {}
-    local result={}
-    local minimum_base=count*channels
-    for sample=1,got do
-      local amplitude=0;local sample_base=(sample-1)*channels
-      for channel=1,channels do
-        local maximum=values[sample_base+channel] or 0
-        local minimum=values[minimum_base+sample_base+channel] or 0
-        amplitude=math.max(amplitude,math.abs(maximum),math.abs(minimum))
+  local function extract(factor)
+    factor=factor or 1
+    local count,channels=job.count*factor,job.channels
+    local raw,nonzero=read_waveform_peaks(r,job.source,count/job.duration,0,channels,count)
+    if not raw then return false end
+    local result=raw
+    if factor>1 then
+      result={channels=raw.channels and {{},{}} or nil,range={lo={},hi={}},
+        channel_ranges=raw.channels and {{lo={},hi={}},{lo={},hi={}}} or nil}
+      for sample=1,#raw do
+        local bin=1+(sample-1)//factor
+        result[bin]=math.max(result[bin] or 0,raw[sample])
+        result.range.lo[bin]=math.min(result.range.lo[bin] or 0,raw.range.lo[sample])
+        result.range.hi[bin]=math.max(result.range.hi[bin] or 0,raw.range.hi[sample])
+        if result.channels then
+          for channel=1,2 do
+            result.channels[channel][bin]=math.max(result.channels[channel][bin] or 0,raw.channels[channel][sample])
+            local dst,src=result.channel_ranges[channel],raw.channel_ranges[channel]
+            dst.lo[bin]=math.min(dst.lo[bin] or 0,src.lo[sample])
+            dst.hi[bin]=math.max(dst.hi[bin] or 0,src.hi[sample])
+          end
+        end
       end
-      result[sample]=amplitude
+    end
+    -- REAPER can return a full set of zero peaks for a long, newly
+    -- rendered file before its low-resolution .reapeaks cache exists.
+    if not nonzero and factor==1 and count/job.duration<400 and channels<=8 then
+      local scale=math.min(8,math.ceil(400*job.duration/count))
+      if extract(scale) then return true end
     end
     self.waveform_cache[path]=result;self.waveform_duration[path]=job.duration;self.waveform_failures[path]=nil
     if r.PCM_Source_Destroy then r.PCM_Source_Destroy(job.source) end
@@ -2675,12 +2944,53 @@ function UI:pad_waveform_overlay(path,color)
   end
 end
 
+function UI:envelope_tempo()
+  return envelope.tempo(self.host) or 120
+end
+
+function UI:step_gate_preview()
+  return envelope.selected_gate(self.app,self.app.selected_pad,self.host)
+end
+
+-- Reserve the ruler, handle dots and previous labels. The text position is
+-- also the label's drag target, independent of the actual envelope point.
+local function place_envelope_label(boxes,left,right,top,bottom,tx,ty,w,h)
+  local function fits(x,y)
+    for _,b in ipairs(boxes) do
+      if x-5<b[3] and x+w+5>b[1] and y-3<b[4] and y+h+3>b[2] then return false end
+    end
+    return true
+  end
+  if right-left<w or bottom-top<h then return end
+  tx=math.max(left,math.min(right-w,tx))
+  ty=math.max(top,math.min(bottom-h,ty))
+  local function place(x,y)
+    boxes[#boxes+1]={x-3,y-2,x+w+3,y+h+2}
+    return x,y
+  end
+  if fits(tx,ty) then return place(tx,ty) end
+  local best,bx,by=math.huge
+  for y=top,bottom-h,4 do
+    local dy=(ty-y)^2
+    if dy<best then
+      for sign=-1,1,2 do
+        local x=tx
+        while x>=left and x+w<=right and dy+(x-tx)^2<best do
+          if fits(x,y) then best,bx,by=dy+(x-tx)^2,x,y;break end
+          x=x+sign*4
+        end
+      end
+    end
+  end
+  if bx then return place(bx,by) end
+end
+
 function UI:waveform(path,width,height,start_pos,end_pos,id,envelope)
   local r,c=self.host,self.ctx
   width=math.max(80,width); height=math.max(54,height)
   start_pos=math.max(0,math.min(1,start_pos or 0));end_pos=math.max(start_pos,math.min(1,end_pos or 1))
   envelope=envelope or {}
-  local show_adsr=self.show_adsr_on_waveform==true and (envelope.envelope_enabled==true or envelope.envelope_enabled==1)
+  local show_adsr=(self.show_adsr_on_waveform==true or id=="##large_pad_waveform") and (envelope.envelope_enabled==true or envelope.envelope_enabled==1)
   local envelope_mode=envelope.envelope_mode=="adsr" and "adsr" or "ahd"
   local attack=math.max(0,math.min(1,envelope.attack or DEFAULTS.attack))
   local hold=math.max(0,math.min(1,envelope.hold or 0))
@@ -2708,28 +3018,28 @@ function UI:waveform(path,width,height,start_pos,end_pos,id,envelope)
   -- Analyze only the pad the user actually opened, and do it through the idle
   -- queue rather than blocking this UI frame.
   local points=self:sample_waveform_points(path,true) or {}
+  local detail
+  if id=="##large_pad_waveform" then detail=self:request_waveform_detail(path,view_first,view_last) end
+  local peak_first,peak_last=view_first,view_last
+  if detail then
+    points=detail.points
+    peak_first=(view_first-detail.first)/(detail.last-detail.first)
+    peak_last=(view_last-detail.first)/(detail.last-detail.first)
+  end
+  local stereo=id=="##large_pad_waveform" and height>=100 and points.channels
   local mid=y+height/2
-  r.ImGui_DrawList_AddLine(draw,x,mid,x+width,mid,C.border,1)
+  if stereo then
+    r.ImGui_DrawList_AddLine(draw,x,y+height*.25,x+width,y+height*.25,C.border,1)
+    r.ImGui_DrawList_AddLine(draw,x,mid,x+width,mid,C.border,1)
+    r.ImGui_DrawList_AddLine(draw,x,y+height*.75,x+width,y+height*.75,C.border,1)
+  else
+    r.ImGui_DrawList_AddLine(draw,x,mid,x+width,mid,C.border,1)
+  end
   local display_gain=math.max(0,math.min(4,((tonumber(envelope.volume)or .5)/.5)^2))
-  local visible_first,visible_last=math.floor(view_first*math.max(0,#points-1))+1,math.min(#points,math.ceil(view_last*#points))
+  local visible_first,visible_last=math.floor(peak_first*math.max(0,#points-1))+1,math.min(#points,math.ceil(peak_last*#points))
   local visible_count=math.max(0,visible_last-visible_first+1)
   local columns=math.min(math.max(1,math.floor(width)),visible_count)
-  for column=0,columns-1 do
-    local bucket_first=visible_first+math.floor(column*visible_count/columns)
-    local bucket_last=math.min(visible_last,visible_first+math.floor((column+1)*visible_count/columns)-1)
-    local peak=0
-    for point_index=bucket_first,bucket_last do peak=math.max(peak,points[point_index] or 0) end
-    local px=x+(column+.5)*width/columns
-    local amp=math.min(1,peak*display_gain)*(height*0.44)
-    r.ImGui_DrawList_AddLine(draw,px,mid-amp,px,mid+amp,C.waveform,1)
-  end
   local sx,ex=sample_x(start_pos),sample_x(end_pos)
-  if sx>x then r.ImGui_DrawList_AddRectFilled(draw,x,y,sx,y+height,trim_color,4) end
-  if ex<x+width then r.ImGui_DrawList_AddRectFilled(draw,ex,y,x+width,y+height,trim_color,4) end
-  local trim_active=self.wave_drag=="start" or self.wave_drag=="end"
-  local start_color,end_color=(C.red&0xFFFFFF00)|(trim_active and 0xFF or 0xB8),(C.red&0xFFFFFF00)|(trim_active and 0xFF or 0xB8)
-  r.ImGui_DrawList_AddLine(draw,sx,y,sx,y+height,start_color,2)
-  r.ImGui_DrawList_AddLine(draw,ex,y,ex,y+height,end_color,2)
   local span=math.max(.000001,ex-sx);local top_y=y+21;local bottom_y=y+height-9;local sustain_y=bottom_y-sustain*(bottom_y-top_y)
   local source_duration=math.max(.001,(self.waveform_duration and self.waveform_duration[path or ""]) or 1)
   local trimmed_duration=math.max(.001,source_duration*math.max(.001,end_pos-start_pos))
@@ -2740,60 +3050,186 @@ function UI:waveform(path,width,height,start_pos,end_pos,id,envelope)
     local total=((tonumber(envelope.pitch) or DEFAULTS.pitch)-.5)*160
     transpose=round_signed(total);cents=(total-transpose)*100
   end
-  local playback_rate=math.max(.000001,2^((transpose+cents/100)/12))
+  local playback_rate=((envelope.preserve_duration or envelope.timing_mode) and 1 or math.max(.000001,2^((transpose+cents/100)/12)))/(envelope.stretch_ratio or 1)
   local attack_seconds=envelope_math.time_seconds(attack,envelope_math.ATTACK_MAX_SECONDS)
   local hold_seconds=envelope_math.time_seconds(hold,envelope_math.HOLD_MAX_SECONDS)
-  local default_decay_position=envelope_mode=="ahd" and DEFAULT_AHD_DECAY_POSITION or DEFAULT_ADSR_DECAY_POSITION
-  local default_decay_seconds=trimmed_duration*default_decay_position/playback_rate
+  if (envelope.hold_beats or 0)>0 then hold_seconds=envelope.hold_beats*60/self:envelope_tempo() end
+  local default_decay_seconds=trimmed_duration*DEFAULT_AHD_DECAY_POSITION/playback_rate
   -- Missing values must display the engine fallback, not a visual preset.
   if saved_decay==nil then decay=envelope_math.DEFAULT_DECAY_CONTROL end
   local decay_seconds=envelope_math.time_seconds(decay,envelope_math.DECAY_MAX_SECONDS)
+  local decay_sync=envelope_mode=="ahd" and "ahd_decay_beats" or "decay_beats"
+  if envelope[decay_sync] then decay_seconds=envelope[decay_sync]*60/self:envelope_tempo() end
+  if envelope_mode=="adsr" then hold_seconds=0 end
+  if envelope.protect_transient then attack_seconds=0;hold_seconds=math.max(.005,hold_seconds) end
   local attack_x=sx+span*attack_seconds*playback_rate/trimmed_duration
   local hold_x=attack_x+span*hold_seconds*playback_rate/trimmed_duration
-  local decay_x=attack_x+span*((envelope_mode=="ahd" and hold_seconds or 0)+decay_seconds)*playback_rate/trimmed_duration
+  local decay_x=attack_x+span*(hold_seconds+decay_seconds)*playback_rate/trimmed_duration
   local release_seconds=envelope_math.time_seconds(release,envelope_math.RELEASE_MAX_SECONDS)
-  local release_x=math.max(decay_x,ex-span*math.min(1,release_seconds*playback_rate/trimmed_duration))
-  local sustain_x=decay_x+(ex-decay_x)*.55
+  local gate_preview=envelope_mode=="adsr" and envelope.playback_mode=="gate"
+  local playable=trimmed_duration/playback_rate
+  -- Keep actual segment lengths for drawing. Only pin the grab points of
+  -- overlong numeric/legacy envelopes to the playable boundary.
+  local handles={attack=math.min(ex,attack_x),hold=math.min(ex,hold_x),decay=math.min(ex,decay_x)}
+  if gate_preview and show_adsr then handles.gate,handles.owner=self:step_gate_preview() end
+  local release_x=handles.gate and sx+span*handles.gate/playable or gate_preview and (handles.decay+ex)*.5 or ex
+  local release_end=release_x+span*release_seconds*playback_rate/trimmed_duration
+  local sustain_x=release_x<=decay_x and math.min(ex,handles.decay+36) or (handles.decay+math.min(ex,release_x))*.5
   -- Preserve and describe the legacy engine's zero-decay behavior.
-  if envelope_mode=="adsr" and decay_seconds==0 then sustain_y=top_y end
+  if envelope_mode=="adsr" and decay_seconds==0 and not envelope.envelope_v2 then sustain_y=top_y end
+  if show_adsr then
+    local floor_level=envelope_mode=="ahd" and 0 or (bottom_y-sustain_y)/math.max(1,bottom_y-top_y)
+    local off=gate_preview and (release_x-sx)*playable/span or nil
+    handles.level=envelope_math.preview(envelope,attack_seconds,hold_seconds,decay_seconds,floor_level,off,release_seconds)
+    handles.release_y=off and bottom_y-handles.level(off)*(bottom_y-top_y) or sustain_y
+  end
+  -- Join signed peak bounds into a continuous filled waveform.
+  local previous={}
+  local function draw_peak(range,center,scale,px,level,first,last,channel)
+    if not range then return end
+    local lo,hi=0,0
+    for k=first,last do
+      lo=math.min(lo,range.lo[k] or 0);hi=math.max(hi,range.hi[k] or 0)
+    end
+    local gain=math.max(0,display_gain*level)
+    local top=center-math.min(1,hi*gain)*scale
+    local bottom=center-math.max(-1,lo*gain)*scale
+    local prev=previous[channel]
+    if prev then
+      r.ImGui_DrawList_AddQuadFilled(draw,prev.x,prev.top,px,top,px,bottom,prev.x,prev.bottom,C.waveform)
+      r.ImGui_DrawList_AddLine(draw,prev.x,prev.top,px,top,C.waveform,1)
+      r.ImGui_DrawList_AddLine(draw,prev.x,prev.bottom,px,bottom,C.waveform,1)
+    end
+    if not prev then prev={};previous[channel]=prev end
+    prev.x,prev.top,prev.bottom=px,top,bottom
+  end
+  for column=0,columns-1 do
+    local first=visible_first+math.floor(column*visible_count/columns)
+    local last=math.min(visible_last,visible_first+math.floor((column+1)*visible_count/columns)-1)
+    local px=x+(column+.5)*width/columns
+    local level=handles.level and px>=sx and px<=ex and handles.level((px-sx)*playable/span) or 1
+    if stereo then
+      draw_peak(points.channel_ranges[1],y+height*.25,height*.215,px,level,first,last,1)
+      draw_peak(points.channel_ranges[2],y+height*.75,height*.215,px,level,first,last,2)
+    else
+      draw_peak(points.range,mid,height*.44,px,level,first,last,1)
+    end
+  end
+  if stereo then
+    for channel=1,2 do
+      local label=channel==1 and "L" or "R"
+      local ly=channel==1 and y+19 or mid+3
+      r.ImGui_DrawList_AddRectFilled(draw,x+3,ly-1,x+19,ly+14,C.panel,2)
+      r.ImGui_DrawList_AddText(draw,x+7,ly-1,C.muted,label)
+    end
+  end
+  if sx>x then r.ImGui_DrawList_AddRectFilled(draw,x,y,sx,y+height,trim_color,4) end
+  if ex<x+width then r.ImGui_DrawList_AddRectFilled(draw,ex,y,x+width,y+height,trim_color,4) end
+  local trim_active=self.wave_drag=="start" or self.wave_drag=="end"
+  local start_color,end_color=(C.red&0xFFFFFF00)|(trim_active and 0xFF or 0xB8),(C.red&0xFFFFFF00)|(trim_active and 0xFF or 0xB8)
+  r.ImGui_DrawList_AddLine(draw,sx,y,sx,y+height,start_color,2)
+  r.ImGui_DrawList_AddLine(draw,ex,y,ex,y+height,end_color,2)
   local envelope_active=self.wave_drag=="attack" or self.wave_drag=="hold" or self.wave_drag=="decay" or self.wave_drag=="sustain" or self.wave_drag=="release"
   local envelope_base=C.value_marker or C.accent
   local envelope_color=(envelope_base&0xFFFFFF00)|(envelope_active and 0xFF or 0x94)
   local envelope_width=envelope_active and 2.0 or 1.25
-  local function envelope_handle(px,py,label,align,vertical)
+  local curves={}
+  local dim_color=(envelope_base&0xFFFFFF00)|0x40
+  local function stage_line(ax,ay,bx,by,is_release)
+    if gate_preview and not is_release and bx>release_x then
+      if ax<release_x then
+        local split=ay+(by-ay)*(release_x-ax)/(bx-ax)
+        r.ImGui_DrawList_AddLine(draw,ax,ay,release_x,split,envelope_color,envelope_width)
+        ax,ay=release_x,split
+      end
+      r.ImGui_DrawList_AddLine(draw,ax,ay,bx,by,dim_color,envelope_width)
+    else
+      r.ImGui_DrawList_AddLine(draw,ax,ay,bx,by,envelope_color,envelope_width)
+    end
+  end
+  local function segment(x1,y1,x2,y2,key)
+    local amount=envelope[key] or .5
+    local px,py=x1,y1
+    for i=1,24 do
+      local t=i/24
+      local u=t+2*t*(1-t)*(amount-.5)*(y2<y1 and 1 or -1)
+      local nx,ny=x1+(x2-x1)*t,y1+(y2-y1)*u
+      stage_line(px,py,nx,ny,key=="release_curve")
+      if i==12 and x2-x1>30 and math.abs(y2-y1)>4 then
+        curves[key]={key,nx,ny,math.abs(y2-y1)}
+        r.ImGui_DrawList_AddCircleFilled(draw,nx,ny,3.5,gate_preview and nx>release_x and key~="release_curve" and dim_color or envelope_color,12)
+      end
+      px,py=nx,ny
+    end
+  end
+  local boxes={}
+  local function reserve(px,py)
+    px=math.min(px,ex)
+    boxes[#boxes+1]={px-5,py-5,px+5,py+5}
+  end
+  local function envelope_handle(px,py,label,align,vertical,label_offset)
+    local unreachable=px>ex+.01 or (gate_preview and (label=="R" and release_x>=ex
+      or label=="S" and decay_x>=release_x or label~="R" and px>release_x+.01))
+    px=math.min(ex,px)
+    if px<x or px>x+width then return end
     r.ImGui_DrawList_AddCircleFilled(draw,px,py,4.5,(C.border&0xFFFFFF00)|(envelope_active and 0xFF or 0xA8),12)
-    r.ImGui_DrawList_AddCircleFilled(draw,px,py,3,envelope_color,12)
-    local text_width=r.ImGui_CalcTextSize(c,label);local tx=align=="left" and px-text_width-8 or px+8
-    local ty=vertical=="above" and py-19 or (vertical=="lower" and py+21 or py+6)
-    r.ImGui_DrawList_AddRectFilled(draw,tx-3,ty-2,tx+text_width+3,ty+13,(C.panel&0xFFFFFF00)|0xEC,3)
-    r.ImGui_DrawList_AddText(draw,tx,ty,C.text,label)
-    return tx+text_width*.5,ty+6
+    r.ImGui_DrawList_AddCircleFilled(draw,px,py,3,unreachable and dim_color or envelope_color,12)
+    local tw,th=r.ImGui_CalcTextSize(c,label)
+    local preferred=align=="left" and px-tw-10 or px+10
+    local above=vertical=="above" or py+th+8>y+height
+    local tx,ty=place_envelope_label(boxes,math.max(x,sx)+4,math.min(x+width,ex)-4,
+      y+th+7,y+height-3,preferred+(label_offset or 0),above and py-th-6 or py+6,tw,th)
+    if not tx then return end
+    local cx,cy=tx+tw*.5,ty+th*.5
+    if math.abs(cx-px)>22 or math.abs(cy-py)>22 then
+      r.ImGui_DrawList_AddLine(draw,px,py,cx,cy,unreachable and dim_color or C.muted,1)
+    end
+    r.ImGui_DrawList_AddRectFilled(draw,tx-3,ty-2,tx+tw+3,ty+th+2,(C.panel&0xFFFFFF00)|0xEC,3)
+    r.ImGui_DrawList_AddText(draw,tx,ty,unreachable and C.muted or C.text,label)
+    return cx,cy
   end
   local attack_label_x,attack_label_y,hold_label_x,hold_label_y,decay_label_x,decay_label_y
   if show_adsr and ex>x and sx<x+width then
     r.ImGui_DrawList_PushClipRect(draw,math.max(x,sx),y,math.min(x+width,ex),y+height,true)
     local decay_y=envelope_mode=="ahd" and bottom_y or sustain_y
-    r.ImGui_DrawList_AddLine(draw,sx,bottom_y,attack_x,top_y,envelope_color,envelope_width)
+    reserve(attack_x,top_y);reserve(decay_x,decay_y)
+    if envelope_mode=="ahd" then reserve(hold_x,top_y) else reserve(sustain_x,sustain_y) end
+    if gate_preview then reserve(release_end,bottom_y) end
+    segment(sx,bottom_y,attack_x,top_y,"attack_curve")
     if envelope_mode=="ahd" then
       r.ImGui_DrawList_AddLine(draw,attack_x,top_y,hold_x,top_y,envelope_color,envelope_width)
-      r.ImGui_DrawList_AddLine(draw,hold_x,top_y,decay_x,bottom_y,envelope_color,envelope_width)
+      segment(hold_x,top_y,decay_x,bottom_y,"decay_curve")
     else
-      r.ImGui_DrawList_AddLine(draw,attack_x,top_y,decay_x,sustain_y,envelope_color,envelope_width)
-      -- Release begins at MIDI note-off, whose position is not known here.
-      if decay_x<=ex then r.ImGui_DrawList_AddLine(draw,decay_x,sustain_y,ex,sustain_y,(envelope_base&0xFFFFFF00)|(envelope_active and 0xE8 or 0x70),envelope_active and 1.8 or 1.0) end
+      if hold_x>attack_x then stage_line(attack_x,top_y,hold_x,top_y,false) end
+      segment(hold_x,top_y,decay_x,sustain_y,"decay_curve")
+      if decay_x<=ex then
+        local tail=math.min(ex,math.max(decay_x,release_x))
+        stage_line(decay_x,sustain_y,tail,sustain_y,false)
+        if gate_preview and release_x<=decay_x then
+          stage_line(decay_x,sustain_y,math.min(ex,decay_x+36),sustain_y,false)
+        end
+      end
+      if gate_preview then
+        r.ImGui_DrawList_AddLine(draw,release_x,top_y,release_x,bottom_y,C.muted,1)
+        segment(release_x,handles.release_y,release_end,bottom_y,"release_curve")
+        handles.rx,handles.ry=envelope_handle(math.min(ex,release_end),bottom_y,"R","left","above")
+      end
     end
-    local attack_align=envelope_mode=="ahd" and attack_x>x+28 and "left" or "right"
+    local attack_align=attack_x>ex-28 and "left" or "right"
     attack_label_x,attack_label_y=envelope_handle(attack_x,top_y,"A",attack_align)
     if envelope_mode=="ahd" then
       local hold_align=attack_align=="left" and "right" or "right"
-      local hold_vertical=math.abs(hold_x-attack_x)<24 and attack_align=="right" and "lower" or nil
+      local hold_vertical=math.abs(handles.hold-handles.attack)<24 and "lower" or nil
       hold_label_x,hold_label_y=envelope_handle(hold_x,top_y,"H",hold_align,hold_vertical)
       decay_label_x,decay_label_y=envelope_handle(decay_x,decay_y,"D",decay_x>x+width*.8 and "left" or "right","above")
     else
-      envelope_handle(decay_x,sustain_y,"D",decay_x>x+width*.8 and "left" or "right")
-      envelope_handle(sustain_x,sustain_y,"S",sustain_x>x+width*.8 and "left" or "right")
+      -- Separate the labels when D, S and R meet at the sample boundary.
+      local tight=release_x-handles.decay<48
+      local offset=tight and gate_preview and -20 or 0
+      decay_label_x,decay_label_y=envelope_handle(decay_x,sustain_y,"D",tight and "left" or "right",tight and "above" or nil,offset)
+      handles.sx,handles.sy=envelope_handle(sustain_x,sustain_y,"S",tight and "left" or "right",nil,offset)
     end
-    r.ImGui_DrawList_PopClipRect(draw)
+  r.ImGui_DrawList_PopClipRect(draw)
   end
   local fade_in_seconds=envelope_math.time_seconds(fade_in,envelope_math.FADE_MAX_SECONDS)
   local fade_out_seconds=envelope_math.time_seconds(fade_out,envelope_math.FADE_MAX_SECONDS)
@@ -2859,15 +3295,25 @@ function UI:waveform(path,width,height,start_pos,end_pos,id,envelope)
   end
   local candidates={}
   if show_adsr then
-    candidates[#candidates+1]={"attack",attack_x,top_y};candidates[#candidates+1]={"decay",decay_x,envelope_mode=="ahd" and bottom_y or sustain_y}
+    for _,point in pairs(curves) do candidates[#candidates+1]=point end
+    if gate_preview then
+      candidates[#candidates+1]={"release",math.min(ex,release_end),bottom_y}
+      candidates[#candidates+1]={"release",handles.rx,handles.ry}
+    end
+    candidates[#candidates+1]={"attack",handles.attack,top_y};candidates[#candidates+1]={"decay",handles.decay,envelope_mode=="ahd" and bottom_y or sustain_y}
     if envelope_mode=="ahd" then
-      candidates[#candidates+1]={"hold",hold_x,top_y}
+      candidates[#candidates+1]={"hold",handles.hold,top_y}
       -- A and H legitimately occupy the same point at zero Hold. Their
       -- separate labels remain independent drag targets in that state.
       candidates[#candidates+1]={"attack",attack_label_x,attack_label_y}
       candidates[#candidates+1]={"hold",hold_label_x,hold_label_y}
       candidates[#candidates+1]={"decay",decay_label_x,decay_label_y}
-    elseif decay_x<=ex then candidates[#candidates+1]={"sustain",sustain_x,sustain_y} end
+    else
+      candidates[#candidates+1]={"sustain",sustain_x,sustain_y}
+      candidates[#candidates+1]={"sustain",handles.sx,handles.sy}
+      candidates[#candidates+1]={"decay",decay_label_x,decay_label_y}
+      candidates[#candidates+1]={"attack",attack_label_x,attack_label_y}
+    end
   end
   -- Envelope points come first so an AHD D at the neutral sample boundary is
   -- draggable instead of losing an equal-distance hit test to the trim end.
@@ -2888,6 +3334,33 @@ function UI:waveform(path,width,height,start_pos,end_pos,id,envelope)
   end
   if r.ImGui_IsItemActivated(c) and not navigating then
     self.wave_drag=not shift and nearest_handle() or nil
+    if id=="##large_pad_waveform" and not self.wave_drag and not shift and r.ImGui_IsMouseDoubleClicked(c,0) then
+      local mx=r.ImGui_GetMousePos(c)
+      local point=math.max(start_pos,math.min(end_pos-.001,waveform_view.position(mx-x,view_first,view_last,width)))
+      sampler.play_from(self,point,end_pos)
+    end
+    if id=="##quick_pad_waveform" and not self.wave_drag and not shift and r.ImGui_IsMouseDoubleClicked(c,0) then
+      self.sampler=nil
+      sampler.toggle(self)
+    end
+    if envelope.protect_transient and self.wave_drag=="attack" then self.wave_drag=nil end
+    local key=self.wave_drag
+    self.wave_timing=nil
+    if key=="sustain" then
+      local _,my=r.ImGui_GetMousePos(c)
+      self.sustain_origin={y=my,value=sustain}
+    end
+    if key=="attack" or key=="hold" or key=="decay" or key=="release" then
+      local held=hold_seconds
+      local stop=math.min(playable,attack_seconds+held+decay_seconds)
+      local at=key=="release" and release_seconds or key=="decay" and stop or key=="hold" and attack_seconds+held or attack_seconds
+      if key=="release" and release_x<ex then at=math.min(at,(ex-release_x)*playable/span) end
+      self.wave_timing={mouse=r.ImGui_GetMousePos(c),at=math.min(playable,at),stop=stop,held=held,attack=attack_seconds}
+    end
+    if curves[self.wave_drag] then
+      self.curve_origin=envelope[self.wave_drag] or .5
+      self.curve_height=curves[self.wave_drag][4]
+    end
     if not self.wave_drag then view.pan_first,view.pan_last=view_first,view_last end
   end
   if r.ImGui_IsItemActive(c) and view.pan_first then
@@ -2899,23 +3372,69 @@ function UI:waveform(path,width,height,start_pos,end_pos,id,envelope)
   if r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then
     local target=nearest_handle()
     if not target then view.first,view.last=0,1;self.wave_drag=nil end
-    if target=="start" then start_pos=0 elseif target=="end" then end_pos=1 elseif target=="fade_in" then fade_in=0 elseif target=="fade_out" then fade_out=0 elseif target=="fade_in_curve" then fade_in_curve=DEFAULTS.fade_in_curve elseif target=="fade_out_curve" then fade_out_curve=DEFAULTS.fade_out_curve elseif target=="attack" then attack=DEFAULTS.attack elseif target=="hold" then hold=0 elseif target=="decay" then decay=envelope_math.time_control(default_decay_seconds,envelope_math.DECAY_MAX_SECONDS) elseif target=="sustain" then sustain=DEFAULTS.sustain elseif target=="release" then release=DEFAULTS.release end
+    if curves[target] then self:apply_selected_pad_controls({[target]=.5});target=nil end
+    if target=="decay" and envelope_mode=="adsr" then
+      handles.reset_adsr=true
+      default_decay_seconds=envelope_math.default_adsr_decay(playable,handles.gate,envelope)
+    elseif target=="decay" and envelope.playback_mode=="gate" then
+      handles.reset_ahd=true
+      default_decay_seconds=envelope_math.default_ahd_decay(playable,self:step_gate_preview(),envelope,self:envelope_tempo())
+    end
+    if target=="decay" and envelope_mode=="ahd" then envelope_math.cancel_auto_ahd(envelope) end
+    if target=="decay" and envelope[decay_sync] then self:apply_selected_pad_control_edit(function(p)p[decay_sync]=nil end) end
+    if target=="hold" then self:apply_selected_pad_control_edit(function(p)p.hold_beats=nil end) end
+    if target=="start" then start_pos=0 elseif target=="end" then end_pos=1 elseif target=="fade_in" then fade_in=0 elseif target=="fade_out" then fade_out=0 elseif target=="fade_in_curve" then fade_in_curve=DEFAULTS.fade_in_curve elseif target=="fade_out_curve" then fade_out_curve=DEFAULTS.fade_out_curve elseif target=="attack" then attack=DEFAULTS.attack elseif target=="hold" then hold=0 elseif target=="decay" then decay=envelope_math.time_control(default_decay_seconds,envelope_math.DECAY_MAX_SECONDS) elseif target=="sustain" then sustain=envelope.envelope_v2 and 10^(-6/20) or DEFAULTS.sustain elseif target=="release" then release=envelope.envelope_v2 and envelope_math.time_control(.08,envelope_math.RELEASE_MAX_SECONDS) or DEFAULTS.release end
     changed=target~=nil
   end
   if r.ImGui_IsItemActive(c) and self.wave_drag then
     local mx,my=r.ImGui_GetMousePos(c);local point=math.max(0,math.min(1,waveform_view.position(mx-x,view_first,view_last,width)))
-    if self.wave_drag=="start" then local value=math.min(point,end_pos-.001);changed=value~=start_pos;start_pos=value
+    if curves[self.wave_drag] then
+      local _,dy=r.ImGui_GetMouseDragDelta(c,0,0)
+      local value=math.max(0,math.min(1,self.curve_origin-2*dy/self.curve_height))
+      if value~=(envelope[self.wave_drag] or .5) then self:apply_selected_pad_controls({[self.wave_drag]=value}) end
+    elseif self.wave_drag=="start" then local value=math.min(point,end_pos-.001);changed=value~=start_pos;start_pos=value
     elseif self.wave_drag=="end" then local value=math.max(point,start_pos+.001);changed=value~=end_pos;end_pos=value
     elseif self.wave_drag=="fade_in" then local seconds=math.max(0,math.min(envelope_math.FADE_MAX_SECONDS,(point-start_pos)/math.max(.001,end_pos-start_pos)*trimmed_duration));local value=envelope_math.time_control(seconds,envelope_math.FADE_MAX_SECONDS);changed=value~=fade_in;fade_in=value
     elseif self.wave_drag=="fade_out" then local seconds=math.max(0,math.min(envelope_math.FADE_MAX_SECONDS,(end_pos-point)/math.max(.001,end_pos-start_pos)*trimmed_duration));local value=envelope_math.time_control(seconds,envelope_math.FADE_MAX_SECONDS);changed=value~=fade_out;fade_out=value
     elseif self.wave_drag=="fade_in_curve" then local value=math.max(0,math.min(1,1-(my-fade_top)/math.max(1,mid-fade_top)));changed=value~=fade_in_curve;fade_in_curve=value
     elseif self.wave_drag=="fade_out_curve" then local value=math.max(0,math.min(1,1-(my-fade_top)/math.max(1,mid-fade_top)));changed=value~=fade_out_curve;fade_out_curve=value
-    elseif self.wave_drag=="attack" then local clamped=math.max(sx,math.min(ex,mx));local seconds=(clamped-sx)/span*trimmed_duration/playback_rate;local value=envelope_math.time_control(seconds,envelope_math.ATTACK_MAX_SECONDS);changed=value~=attack;attack=value
-    elseif self.wave_drag=="hold" then local clamped=math.max(attack_x,math.min(ex,mx));local seconds=(clamped-attack_x)/span*trimmed_duration/playback_rate;local value=envelope_math.time_control(seconds,envelope_math.HOLD_MAX_SECONDS);changed=value~=hold;hold=value
-    elseif self.wave_drag=="decay" then local decay_start=envelope_mode=="ahd" and hold_x or attack_x;local clamped=math.max(decay_start,math.min(ex,mx));local seconds=(clamped-decay_start)/span*trimmed_duration/playback_rate;local value=envelope_math.time_control(seconds,envelope_math.DECAY_MAX_SECONDS);changed=value~=decay;decay=value
-    elseif self.wave_drag=="sustain" then local value=math.max(0,math.min(1,1-(my-top_y)/math.max(1,bottom_y-top_y)));changed=value~=sustain;sustain=value
-    elseif self.wave_drag=="release" then local clamped=math.max(decay_x,math.min(ex,mx));local seconds=(ex-clamped)/span*trimmed_duration/playback_rate;local value=envelope_math.time_control(seconds,envelope_math.RELEASE_MAX_SECONDS);changed=value~=release;release=value end
-  elseif not r.ImGui_IsMouseDown(c,0) then self.wave_drag=nil end
+    elseif self.wave_drag=="sustain" and self.sustain_origin then
+      local value=math.max(0,math.min(1,self.sustain_origin.value+(self.sustain_origin.y-my)/math.max(1,bottom_y-top_y)))
+      changed=value~=sustain;sustain=value
+    elseif self.wave_timing then
+      -- Use the original mouse offset, including grabs on the letter labels.
+      -- A click without motion must never normalize a saved envelope.
+      local t=self.wave_timing
+      if mx~=t.mouse or t.moved then
+        t.moved=true
+        local at=math.max(0,math.min(playable,t.at+(mx-t.mouse)*playable/span))
+        local a,h=t.attack,t.held
+        local stop=t.stop
+        if self.wave_drag=="attack" then
+          -- Preserve Hold (including tempo sync) and consume only Decay.
+          a=math.max(stop-h-envelope_math.DECAY_MAX_SECONDS,math.min(envelope_math.ATTACK_MAX_SECONDS,math.max(0,stop-h),at))
+          attack=envelope_math.time_control(a,envelope_math.ATTACK_MAX_SECONDS)
+        elseif self.wave_drag=="hold" then
+          h=math.max(stop-a-envelope_math.DECAY_MAX_SECONDS,math.min(envelope_math.HOLD_MAX_SECONDS,math.max(0,math.min(stop,at)-a)))
+          if envelope.hold_beats then self:apply_selected_pad_control_edit(function(p)p.hold_beats=nil end) end
+          hold=envelope_math.time_control(h,envelope_math.HOLD_MAX_SECONDS)
+        elseif self.wave_drag=="decay" then
+          if envelope_mode=="ahd" then envelope_math.cancel_auto_ahd(envelope) end
+          stop=math.max(a+h,at)
+        elseif self.wave_drag=="release" then
+          local seconds=math.min(at,math.max(0,(ex-release_x)*playable/span))
+          if release_x>=ex then seconds=at end
+          release=envelope_math.time_control(seconds,envelope_math.RELEASE_MAX_SECONDS)
+        end
+        if self.wave_drag~="release" then
+          if envelope[decay_sync] then self:apply_selected_pad_control_edit(function(p)p[decay_sync]=nil end) end
+          if envelope.protect_transient then h=math.max(.005,h) end
+          decay=envelope_math.time_control(math.max(0,stop-a-h),envelope_math.DECAY_MAX_SECONDS)
+        end
+        changed=true
+      end
+    end
+  elseif not r.ImGui_IsMouseDown(c,0) then self.wave_drag=nil;self.wave_timing=nil;self.sustain_origin=nil end
   local fade_summary=string.format("Fade In %s   Fade Out %s",
     envelope_math.format_time(envelope_math.time_seconds(fade_in,envelope_math.FADE_MAX_SECONDS)),
     envelope_math.format_time(envelope_math.time_seconds(fade_out,envelope_math.FADE_MAX_SECONDS)))
@@ -2923,22 +3442,44 @@ function UI:waveform(path,width,height,start_pos,end_pos,id,envelope)
     envelope_value_text("attack",attack),envelope_value_text("decay",decay),envelope_value_text("sustain",sustain),envelope_value_text("release",release),fade_summary))
     or "Drag Start, End, or the small fade triangles\n"..fade_summary.."\nRight-click the nearest handle to reset it"
   local ruler_color=(C.text&0xFFFFFF00)|0xB0
-  for tick=0,4 do
-    local fraction=view_first+(view_last-view_first)*tick/4
+  local ticks=width<140 and 1 or width<320 and 2 or 4
+  for tick=0,ticks do
+    local fraction=view_first+(view_last-view_first)*tick/ticks
     local seconds=fraction*source_duration/playback_rate
     local text=seconds<1 and string.format("%.0f ms",seconds*1000) or string.format("%.2f s",seconds)
-    local tx=x+width*tick/4
+    local tx=x+width*tick/ticks
     local tw=r.ImGui_CalcTextSize(c,text)
     r.ImGui_DrawList_AddText(draw,math.max(x+2,math.min(x+width-tw-2,tx)),y+2,ruler_color,text)
   end
-  if show_adsr and decay_x>ex then
+  if show_adsr and decay_x>ex+.01 then
     local text="Envelope extends past sample end"
-    local tw=r.ImGui_CalcTextSize(c,text)
-    r.ImGui_DrawList_AddText(draw,math.max(x+2,x+width-tw-4),y+height-16,ruler_color,text)
+    local tw,th=r.ImGui_CalcTextSize(c,text)
+    local tx,ty=place_envelope_label(boxes,x+4,x+width-4,y+th+7,y+height-3,x+width-tw-4,y+height-th-4,tw,th)
+    if tx then r.ImGui_DrawList_AddText(draw,tx,ty,ruler_color,text) end
+  end
+  if id=="##large_pad_waveform" and self.sampler and self.sampler.playhead then
+    local ph=sample_x(self.sampler.playhead)
+    if ph>=x and ph<=x+width then
+      r.ImGui_DrawList_AddLine(draw,ph,y,ph,y+height,C.playhead,2)
+      r.ImGui_DrawList_AddTriangleFilled(draw,ph-5,y+1,ph+5,y+1,ph,y+8,C.playhead)
+    end
   end
   r.ImGui_DrawList_PopClipRect(draw)
-  self:tooltip(tooltip.."\nWheel: zoom at pointer; drag empty space: pan\nShift-drag: pan from anywhere; right-click empty space: fit sample\nRuler: playback time at the pad pitch. Fades use source time.\nADSR Release starts at Gate note-off; edit it in the value box.")
-  return changed,start_pos,end_pos,attack,hold,decay,sustain,release,fade_in,fade_out,fade_in_curve,fade_out_curve
+  if handles.owner then
+    local info=string.format("Step %d gate  %.1f ms",handles.owner,handles.gate*1000)
+    tooltip=tooltip.."\n"..info
+    local tw,th=r.ImGui_CalcTextSize(c,info)
+    if width>tw+16 and height>=85 and decay_x<=ex+.01 then
+      local left=release_x>x+tw+12 and math.min(x+width-tw-5,release_x-tw-6) or x+width-tw-5
+      local tx,ty=place_envelope_label(boxes,x+4,x+width-4,y+th+7,y+height-3,left,y+height-th-4,tw,th)
+      if tx then
+        r.ImGui_DrawList_AddRectFilled(draw,tx-2,ty-1,tx+tw+2,ty+th+1,C.panel,2)
+        r.ImGui_DrawList_AddText(draw,tx,ty,C.text,info)
+      end
+    end
+  end
+  self:tooltip(tooltip.."\nWheel: zoom at pointer; drag empty space: pan\nShift-drag: pan from anywhere; right-click empty space: fit sample\nRuler: playback time at the pad pitch. Fades use source time.\nDrag A or H to keep the decay endpoint fixed. Drag D to move it.\nDrag curve dots vertically. Right-click resets to linear.\nGate: vertical line previews note-off. Dim stages are not reached. Drag R to set release time.")
+  return changed,start_pos,end_pos,attack,hold,decay,sustain,release,fade_in,fade_out,fade_in_curve,fade_out_curve,handles.reset_adsr,handles.reset_ahd
 end
 
 function UI:sampler_controls()
@@ -2976,13 +3517,26 @@ function UI:sampler_controls()
   for index,f in ipairs(fields) do
     if index>1 and (index-1)%4~=0 then r.ImGui_SameLine(c) end
     r.ImGui_BeginGroup(c)
-    r.ImGui_TextDisabled(c,f.label)
+    if f.key=="decay" or f.key=="ahd_decay" then self:drum_envelope_menu("inspector",controls,field_width)
+    else r.ImGui_TextDisabled(c,f.label) end
     local current=controls[f.key]; if current==nil then current=DEFAULTS[f.key] end
     local changed,value
     if f.time_max then
-      local milliseconds=envelope.time_seconds(current,f.time_max)*1000
+      local beats=controls[f.key.."_beats"]
+      local milliseconds=beats and beats*60000/self:envelope_tempo() or envelope.time_seconds(current,f.time_max)*1000
       changed,value=self:double_field("##wave_"..f.key,milliseconds,0,f.time_max*1000,f.step_ms,"%.1f ms",field_width)
-      if changed then controls[f.key]=envelope.time_control(value/1000,f.time_max) end
+      if f.key=="ahd_decay" and controls.playback_mode=="gate" and r.ImGui_IsItemClicked(c,1) then
+        value=1000*self:ahd_reset_seconds(controls,app.selected_pad)
+        changed=true
+      elseif f.key=="decay" and r.ImGui_IsItemClicked(c,1) then
+        local gate=controls.playback_mode=="gate" and self:step_gate_preview() or nil
+        value=1000*envelope.default_adsr_decay(self:pad_playable_seconds(controls,app.selected_pad),gate,controls)
+        changed=true
+      end
+      if changed then
+        if f.key=="ahd_decay" then envelope.cancel_auto_ahd(controls) end
+        controls[f.key]=envelope.time_control(value/1000,f.time_max);controls[f.key.."_beats"]=nil
+      end
     elseif f.sustain_db then
       local db=envelope.sustain_db(current);if db==-math.huge then db=envelope.SUSTAIN_FLOOR_DB end
       changed,value=self:double_field("##wave_"..f.key,db,envelope.SUSTAIN_FLOOR_DB,0,.5,"%.1f dB",field_width)
@@ -2997,6 +3551,20 @@ function UI:sampler_controls()
   r.ImGui_Separator(c)
 end
 
+function UI:editable_pad_wave(path,controls,avail,height,id,after_wave)
+    local changed,start_pos,end_pos,attack,hold,decay,sustain,release,fade_in,fade_out,fade_in_curve,fade_out_curve,reset_adsr,reset_ahd=self:waveform(path,avail,height,controls.sample_start or DEFAULTS.sample_start,controls.sample_end or DEFAULTS.sample_end,id,controls)
+    if reset_adsr then self:reset_adsr_decay()
+    elseif reset_ahd then self:reset_ahd_decay()
+    elseif changed then
+      self:apply_selected_pad_control_edit(function(target_controls)
+        target_controls.sample_start,target_controls.sample_end,target_controls.attack,target_controls.hold,target_controls.sustain,target_controls.release,target_controls.fade_in,target_controls.fade_out,target_controls.fade_in_curve,target_controls.fade_out_curve=start_pos,end_pos,attack,hold,sustain,release,fade_in,fade_out,fade_in_curve,fade_out_curve
+        if target_controls.envelope_mode=="adsr" then target_controls.decay=decay else target_controls.ahd_decay=decay end
+     end,true)
+    end
+    if after_wave then after_wave() end
+    self:envelope_value_row(path,controls,avail,id=="##quick_pad_waveform" and "quick_env" or "large_env")
+end
+
 function UI:pads()
   local r,c,app=self.host,self.ctx,self.app
   self.pad_rects={}
@@ -3007,7 +3575,8 @@ function UI:pads()
   -- the full remaining panel height.
   -- Preserve both control rows as height contracts. The waveform is the first
   -- optional region to collapse, so sound-shaping knobs remain reachable.
-  local show_quick_wave=avail_height>=500
+  local grid_only=self.main_view=="sampler"
+  local show_quick_wave=not grid_only and avail_height>=500
   local quick_wave_height=show_quick_wave and math.max(90,math.min(120,avail_height-400)) or 0
   local top_height=avail_height-(show_quick_wave and quick_wave_height+8 or 0)
   local controls_reserve=66
@@ -3017,10 +3586,11 @@ function UI:pads()
   -- The previous fixed 54 px allowance left an unintended strip on the right.
   local pad_width=math.max(54,(avail-bank_width-layout_gap-layout_gap*3)/4)
   local pad_height=math.max(42,math.min(62,math.floor((top_height-controls_reserve)/4)))
+  if grid_only then pad_height=math.max(42,math.floor((avail_height-10)/4)) end
   local pad_grid_height=pad_height*4+layout_gap*3
   local bank_height=math.max(18,(pad_grid_height-layout_gap*7)/8)
   r.ImGui_BeginGroup(c)
-  for bank=1,8 do if self:button(string.char(64+bank).."##inspectorbank",bank_width,bank_height,bank==app.rack.selected_bank and C.selected or nil) then self:select_bank(bank) end end
+  for bank=1,8 do if self:button(string.char(64+bank).."##inspectorbank",bank_width,bank_height,bank==app.rack.selected_bank and C.selected or nil) then self:select_bank(bank) end;automation.bank_menu(self,bank) end
   r.ImGui_EndGroup(c);r.ImGui_SameLine(c);r.ImGui_BeginGroup(c)
   for row=0,3 do
     for col=0,3 do
@@ -3036,12 +3606,30 @@ function UI:pads()
     end
   end
   r.ImGui_EndGroup(c);self:finish_pad_drag()
+  if grid_only then return end
   r.ImGui_Separator(c)
+  self:pad_sound_row()
+  local pad=app:pad()
+  local path=type(pad.sample)=="table" and pad.sample.path or pad.sample
+  if show_quick_wave then
+    r.ImGui_Separator(c)
+    self:editable_pad_wave(path,pad.default_controls,avail,quick_wave_height-42,"##quick_pad_waveform")
+  end
+  r.ImGui_Separator(c)
+  self:pad_playback_row()
+end
+
+function UI:pad_gain_default()
+  return state.fader_volume(state.default_fader_db(self.host))
+end
+
+function UI:pad_sound_row()
+  local r,c,app=self.host,self.ctx,self.app
   local pad=app:pad();local controls=pad.default_controls
   local control_row_x,control_row_y=r.ImGui_GetCursorPosX(c),r.ImGui_GetCursorPosY(c)
   local control_row_right=control_row_x+r.ImGui_GetContentRegionAvail(c)
   local compact_size=38
-  local changed,value=self:knob("##padquickgain","GAIN",controls.volume or DEFAULTS.volume,DEFAULTS.volume,compact_size,{on_shift_click=function()app:normalize_selected_sample()end,shift_hint="Normalize"})
+  local changed,value=self:knob("##padquickgain","GAIN",controls.volume or DEFAULTS.volume,self:pad_gain_default(),compact_size,{on_shift_click=function()app:normalize_selected_sample()end,shift_hint="Normalize"})
   if changed then self:apply_selected_pad_controls({volume=value}) end
   local pan_options={formatter=function(v) return string.format("%+.0f",(v-.5)*200) end}
   r.ImGui_SameLine(c,0,6);changed,value=self:knob("##padquickpan","PAN",controls.pan or DEFAULTS.pan,DEFAULTS.pan,compact_size,pan_options)
@@ -3064,6 +3652,7 @@ function UI:pads()
   local utility_width=30*3+3*2
   -- Keep the two sends beside TRANS as a compact horizontal A/B pair.
   local send_size=26
+  local timing_x=control_row_x+compact_size*3+6*2+5
   r.ImGui_SameLine(c,0,5);r.ImGui_BeginGroup(c)
   local send_a=tonumber(controls.reverb_send) or 0
   changed,value=self:knob("##padquicksenda","A",send_a,0,send_size,{minimum=0,maximum=1,wheel_step=.01,hide_label=true,inside_label="A",formatter=function(v)return string.format("%.0f%%",v*100)end,on_shift_click=function()app:show_aux_fx_chain("aux_a")end,shift_hint="Shift-click: open AUX A FX chain"})
@@ -3086,9 +3675,25 @@ function UI:pads()
   r.ImGui_SetCursorPosX(c,math.max(sound_controls_right+5,choke_x))
   r.ImGui_SetCursorPosY(c,control_row_y)
   changed,value=self:combo_field("##padquickchoke",choke,table.concat(choke_labels,"\0").."\0",#choke_labels,62)
+  if r.ImGui_IsItemClicked(c,1) then changed,value=true,1 end
   if changed then
     self:set_pad_choke_value(self:pad_control_targets(),value)
   end
+  r.ImGui_SetCursorPosX(c,timing_x)
+  r.ImGui_SetCursorPosY(c,control_row_y+29)
+  local inverted=controls.invert_polarity==true
+  local toggle=self:button("Ø##padPolarity",29,21,inverted and C.selected or C.button)
+  local polarity_changed,polarity=self:wheel_adjust(inverted and 1 or 0,0,1,1,true,false)
+  if toggle or polarity_changed or r.ImGui_IsItemClicked(c,1) then
+    self:apply_selected_pad_controls({invert_polarity=polarity_changed and polarity==1 or toggle and not inverted or false})
+  end
+  self:tooltip("Invert both channels before output and sends. Right-click to reset.")
+  r.ImGui_SameLine(c,0,4)
+  local _,fine=self:key_modifiers()
+  -- ImGui accelerates Shift-drags tenfold. Compensate to get 0.01 ms/pixel.
+  local delay_width=math.max(64,math.min(110,control_row_right-utility_width-6-timing_x-33))
+  changed,value=self:wheel_box("padDelay",controls.pad_delay_ms or 0,0,30,fine and .01 or .1,"%.2f ms",delay_width,false,"Delay new hits. Shift-drag for fine adjustment",0,nil,fine and .001 or .1)
+  if changed then self:apply_selected_pad_controls({pad_delay_ms=math.max(0,math.min(30,math.floor(value*100+.5)/100))}) end
   -- Keep the compact utility controls independent of the knob/choke widths:
   -- one tight row pinned to the top-right, with M/S sharing its right edge.
   r.ImGui_SetCursorPosX(c,math.max(control_row_x,control_row_right-utility_width))
@@ -3111,13 +3716,16 @@ function UI:pads()
       r.ImGui_Text(c,"ROUND ROBIN SETTINGS");r.ImGui_Separator(c)
       local modes={"sequential","ping_pong","random","random_no_repeat"};local mode_index=0
       for i,item in ipairs(modes) do if item==group.mode then mode_index=i-1;break end end
-      local did,next_value=r.ImGui_Combo(c,"Mode##quickrr",mode_index,table.concat(modes,"\0").."\0",#modes)
+      local did,next_value=self:combo_field("Mode##quickrr",mode_index,table.concat(modes,"\0").."\0",#modes)
+      if r.ImGui_IsItemClicked(c,1) then did,next_value=true,0 end
       if did then group.mode=modes[next_value+1];app:mark_dirty(false) end
-      did,next_value=r.ImGui_SliderDouble(c,"Probability##quickrr",group.probability,0,100,"%.0f%%")
+      did,next_value=self:slider_double("Probability##quickrr",group.probability,0,100,"%.0f%%",1)
+      if r.ImGui_IsItemClicked(c,1) then did,next_value=true,100 end
       if did then group.probability=next_value;app:mark_dirty(false) end
       local resets={"never","pattern","transport","trigger"};local reset_labels={"Never","Variation","Transport","Trigger"};local reset_index=0
       for i,item in ipairs(resets) do if item==group.reset_policy then reset_index=i-1;break end end
-      did,next_value=r.ImGui_Combo(c,"Reset##quickrr",reset_index,table.concat(reset_labels,"\0").."\0",#reset_labels)
+      did,next_value=self:combo_field("Reset##quickrr",reset_index,table.concat(reset_labels,"\0").."\0",#reset_labels)
+      if r.ImGui_IsItemClicked(c,1) then did,next_value=true,1 end
       if did then group.reset_policy=resets[next_value+1];app:mark_dirty(false) end
       did,next_value=r.ImGui_Checkbox(c,"Advance on skip##quickrr",group.advance_on_skip==true)
       if did then group.advance_on_skip=next_value;app:mark_dirty(false) end
@@ -3162,6 +3770,7 @@ function UI:pads()
   local shown_output=output_number(app.rack.outputs[output_index],output_index)
       if self:centered_text_button("##padquickoutput","OUT "..shown_output,output_width,18,nil) then r.ImGui_OpenPopup(c,"##padquickoutput_select") end
   local output_changed,output_value=self:wheel_adjust(shown_output,1,self.max_outputs,1,true,false)
+  if r.ImGui_IsItemClicked(c,1) then output_changed,output_value=true,1 end
   if output_changed then app:set_pad_output_number(self:pad_control_targets(),output_value) end
   self:tooltip(string.format("Pad output 1–%d — unused output tracks are removed automatically",self.max_outputs))
   if r.ImGui_BeginPopup(c,"##padquickoutput_select") then
@@ -3182,19 +3791,31 @@ function UI:pads()
   -- row's existing reserve. Submit a zero-width item at that boundary so
   -- ReaImGui can account for it without adding visible padding.
   r.ImGui_Dummy(c,0,1)
-  local path=type(pad.sample)=="table" and pad.sample.path or pad.sample
-  if show_quick_wave then
-    r.ImGui_Separator(c)
-    local changed,start_pos,end_pos,attack,hold,decay,sustain,release,fade_in,fade_out,fade_in_curve,fade_out_curve=self:waveform(path,avail,quick_wave_height-42,controls.sample_start or DEFAULTS.sample_start,controls.sample_end or DEFAULTS.sample_end,"##quick_pad_waveform",controls)
-    if changed then
-      self:apply_selected_pad_control_edit(function(target_controls)
-        target_controls.sample_start,target_controls.sample_end,target_controls.attack,target_controls.hold,target_controls.sustain,target_controls.release,target_controls.fade_in,target_controls.fade_out,target_controls.fade_in_curve,target_controls.fade_out_curve=start_pos,end_pos,attack,hold,sustain,release,fade_in,fade_out,fade_in_curve,fade_out_curve
-        if target_controls.envelope_mode=="adsr" then target_controls.decay=decay else target_controls.ahd_decay=decay end
-     end,true)
-    end
-    self:envelope_value_row(path,controls,avail,"quick_env")
+end
+
+function UI:wave_pad_knobs(width)
+  local r,c=self.host,self.ctx
+  local wide=width>=786
+  local flags=no_scroll_flags(r)
+  local left=wide and math.min(408,width-418) or math.max(392,width)
+  r.ImGui_Separator(c)
+  if self:begin_unframed("##wave_sound",left,66,flags) then
+    self:pad_sound_row()
+    self:end_panel(true)
   end
-     r.ImGui_Separator(c)
+  if wide then r.ImGui_SameLine(c,0,12) end
+  if self:begin_unframed("##wave_playback",wide and width-left-12 or left,66,flags) then
+    self:pad_playback_row(true)
+    self:end_panel(true)
+  end
+  r.ImGui_Separator(c)
+end
+
+function UI:pad_playback_row(wave)
+  if wave then self.host.ImGui_BeginGroup(self.ctx) end
+  local r,c,app=self.host,self.ctx,self.app
+  local pad=app:pad();local controls=pad.default_controls
+  local path=type(pad.sample)=="table" and pad.sample.path or pad.sample
      local playback_gap=3
      -- Reserve the complete knob row inside the scrollbar-adjusted content
      -- width. Compress the playback tabs, not the knobs or their vertical position.
@@ -3204,6 +3825,7 @@ function UI:pads()
      end
      local engine_knob_size=math.max(32,label_width("GREL"),label_width("RES"),label_width(controls.drive_character=="soft" and "SOFT" or "HARD"),label_width(FILTER_LABELS[filter_type_index(controls.filter_type)+1]))
      local playback_width=r.ImGui_GetContentRegionAvail(c)
+     if self.main_view=="sampler" and playback_width>=400 then engine_knob_size=math.max(38,engine_knob_size) end
      local playback_tab_scale=math.min(1,math.max(.1,(playback_width-2-4*engine_knob_size-15-8-3*playback_gap)/198))
      local function playback_tab(id,label,width,selected,tooltip)
        r.ImGui_PushStyleColor(c,r.ImGui_Col_Button(),C.panel2)
@@ -3218,20 +3840,47 @@ function UI:pads()
        return hit
      end
      local gate_mode=controls.playback_mode=="gate"
-     if playback_tab("quick_playback_one","ONE SHOT",70,not gate_mode,"One Shot: ignore note-off; ADSR Release is inactive. Playback ends at the sample boundary or when the envelope reaches silence.") then self:apply_selected_pad_controls({playback_mode="one_shot"},true) end
+     if playback_tab("quick_playback_one","ONE SHOT",70,not gate_mode,"One Shot: ignore note-off; ADSR Release is inactive. Playback ends at the sample boundary or when the envelope reaches silence.") then self:switch_to_one_shot() end
+     local function adjust_gate()
+       local did,next_value=self:wheel_adjust(gate_mode and 1 or 0,0,1,1,true,false)
+       if r.ImGui_IsItemClicked(c,1) or did and next_value==0 then self:switch_to_one_shot()
+       elseif did then self:switch_to_gate() end
+     end
+     adjust_gate()
      r.ImGui_SameLine(c,0,playback_gap)
-     if playback_tab("quick_playback_gate","GATE",38,gate_mode,"Gate: follow note length and note-off") then self:apply_selected_pad_controls({playback_mode="gate"},true) end
+     if playback_tab("quick_playback_gate","GATE",38,gate_mode,"Gate: follow note length and note-off") then self:switch_to_gate() end
+     adjust_gate()
      r.ImGui_SameLine(c,0,playback_gap)
      local envelope_enabled=controls.envelope_enabled==true or controls.envelope_enabled==1
      local envelope_mode=controls.envelope_mode=="adsr" and "adsr" or "ahd"
      local envelope_label=envelope_mode=="adsr" and "ADSR" or "AHD"
-     local envelope_clicked=playback_tab("quick_envelope_enabled",envelope_label,42,envelope_enabled,envelope_label..": left-click to toggle; right-click to switch AHD/ADSR")
+     local envelope_clicked=playback_tab("quick_envelope_enabled",envelope_label,42,envelope_enabled,envelope_label.." • Click to enable or bypass. Shift-click for presets, decay sync and transient protection. Right-click to switch AHD/ADSR.\nShift-right-click toggles modern ADSR (zero decay goes straight to sustain). Current: "..(controls.envelope_v2 and "modern" or "legacy"))
      local envelope_mode_clicked=r.ImGui_IsItemClicked and r.ImGui_IsItemClicked(c,1)
-     if envelope_clicked then self:apply_selected_pad_controls({envelope_enabled=not envelope_enabled},true)
-     elseif envelope_mode_clicked then self:apply_selected_pad_controls({envelope_mode=envelope_mode=="ahd" and "adsr" or "ahd"},true) end
+     local env_wheel,env_value=self:wheel_adjust(envelope_enabled and 1 or 0,0,1,1,true,false)
+     if env_wheel then self:apply_selected_pad_controls({envelope_enabled=env_value==1},true) end
+     local _,preset_modifier=self:key_modifiers()
+     if envelope_clicked and preset_modifier then r.ImGui_OpenPopup(c,"##drum_env_tab")
+     elseif envelope_clicked then self:apply_selected_pad_controls({envelope_enabled=not envelope_enabled},true)
+     elseif envelope_mode_clicked then
+       local _,upgrade=self:key_modifiers()
+       local modern=not controls.envelope_v2
+       self:apply_selected_pad_control_edit(function(target,index)
+         if upgrade then target.envelope_v2=modern;return end
+         target.envelope_mode=envelope_mode=="ahd" and "adsr" or "ahd"
+         if target.envelope_v2 then
+           if target.envelope_mode=="adsr" then
+             target.glide_auto_gate=nil;target.ahd_playback=target.playback_mode or "one_shot";target.playback_mode="gate"
+             self:initialize_adsr_decay(target,index)
+           else target.playback_mode=target.ahd_playback or "one_shot" end
+         end
+       end,true)
+     end
+     self:drum_envelope_popup("##drum_env_tab",controls)
      r.ImGui_SameLine(c,0,playback_gap)
      local slide_retrigger=controls.slide_retrigger~=false
      if playback_tab("quick_slide_retrigger","RETRIG",48,slide_retrigger,"Retrigger slides from the sample start") then self:apply_selected_pad_controls({slide_retrigger=not slide_retrigger,playback_mode="gate"},true) end
+     local retrig_wheel,retrig_value=self:wheel_adjust(slide_retrigger and 1 or 0,0,1,1,true,false)
+     if retrig_wheel or r.ImGui_IsItemClicked(c,1) then self:apply_selected_pad_controls({slide_retrigger=not retrig_wheel or retrig_value==1},true) end
      -- Use the same audible timeline as the waveform: source duration after
      -- trim, divided by the pitch playback rate. Knob travel therefore never
      -- extends into time that cannot occur for the selected sample.
@@ -3240,7 +3889,7 @@ function UI:pads()
      local trim_end=math.max(trim_start,math.min(1,tonumber(controls.sample_end) or DEFAULTS.sample_end))
      local duration_transpose,duration_cents=pad_pitch_values(controls)
      local playback_rate=math.max(.000001,2^((duration_transpose+duration_cents/100)/12))
-     local playable_duration=math.max(.001,source_duration*math.max(.001,trim_end-trim_start)/playback_rate)
+     local playable_duration=math.max(.001,source_duration*math.max(.001,trim_end-trim_start)*(controls.stretch_ratio or 1)/((controls.preserve_duration or controls.timing_mode) and 1 or playback_rate))
      local gate_release_limit=envelope.time_control(math.min(envelope.GATE_RELEASE_MAX_SECONDS,playable_duration),envelope.GATE_RELEASE_MAX_SECONDS)
      local engine_knobs={
       {id="gate_release",label="GREL",value=math.min(gate_release_limit,envelope.time_control((tonumber(controls.gate_release_ms) or 10)/1000,envelope.GATE_RELEASE_MAX_SECONDS)),default=math.min(gate_release_limit,envelope.time_control(.01,envelope.GATE_RELEASE_MAX_SECONDS)),min=0,max=gate_release_limit,step=.01,
@@ -3254,7 +3903,16 @@ function UI:pads()
         format=function(v)return string.format("%.0f%%",v*100)end,store=function(target,v)target.drive=v end},
     }
     local knob_size=engine_knob_size
-    r.ImGui_SameLine(c,0,8)
+    local pitch_space=198*playback_tab_scale+3*playback_gap
+    if wave then
+      pitch_space=math.max(pitch_space,playback_width-4*knob_size-15-10)
+      if self.sampler and self.sampler.path then
+        r.ImGui_Dummy(c,0,2)
+        sampler.pitch_controls(self,controls,"wave",pitch_space)
+      end
+      r.ImGui_EndGroup(c)
+      r.ImGui_SameLine(c,pitch_space+8)
+    else r.ImGui_SameLine(c,0,8) end
     for index,item in ipairs(engine_knobs) do
       if index>1 then r.ImGui_SameLine(c,0,5) end
       local inactive_release=item.id=="gate_release" and (not gate_mode or envelope_enabled and envelope_mode=="adsr")
@@ -3315,7 +3973,7 @@ function UI:mixer_strip(index,width,height)
     local changed,value=r.ImGui_Combo(c,"##mixout"..index,output_index-1,table.concat(outputs,"\0").."\0",#outputs)
     if changed then app:set_pad_output_number(targets(),value+1) end
     local pan=controls.pan;if pan==nil then pan=DEFAULTS.pan end
-    changed,pan=self:pan_slider("##mixpan"..index,pan,-1)
+    changed,pan=self:pan_slider("##mixpan"..index,pan,-1,index)
     if changed then set_control("pan",pan) end
     local show_sends=height>=300
     local mixer_row_x,mixer_row_y=r.ImGui_GetCursorPosX(c),r.ImGui_GetCursorPosY(c)
@@ -3330,19 +3988,24 @@ function UI:mixer_strip(index,width,height)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_FrameBgActive(),C.step)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_SliderGrab(),0x00000000)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_SliderGrabActive(),0x00000000)
+    local gesture,auto_env
+    gesture,volume,auto_env=automation.control(self,"##mixfader"..index,"volume",index,nil,volume)
     local pad_max_db=20*math.log(4,10);local fader_value=fader_position((volume/.5)^2,pad_max_db)
     changed,fader_value=r.ImGui_VSliderDouble(c,"##mixfader"..index,16,meter_h,fader_value,0,1,"")
     r.ImGui_PopStyleColor(c,5)
     if changed then volume=.5*math.sqrt(fader_amplitude(fader_value,pad_max_db)) end
     local wheel_changed,wheel_value=self:wheel_adjust(volume,0,1,.01,false,false)
     if wheel_changed then changed,volume=true,wheel_value end
-    if r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then changed,volume=true,DEFAULTS.volume end
-    self:tooltip("Pad level — mouse wheel\nRight-click to reset")
+    if self:automation_or_reset("volume",index) then changed,volume=true,self:pad_gain_default() end
+    self:tooltip("Pad level — mouse wheel\nRight-click to reset"..automation_hint)
+    volume=automation.reachable(gesture,volume)
+    changed=automation.edit(self,gesture,changed,volume,r.ImGui_IsItemActive(c))
     if changed then set_control("volume",volume) end
     fader_value=fader_position((volume/.5)^2,pad_max_db)
     local draw=r.ImGui_GetWindowDrawList(c);local fx1,fy1=r.ImGui_GetItemRectMin(c);local fx2,fy2=r.ImGui_GetItemRectMax(c);local unity_y=fy2-(fy2-fy1)*fader_position(1,pad_max_db)
     r.ImGui_DrawList_AddLine(draw,fx1-2,unity_y,fx2+2,unity_y,C.text,1)
     self:fader_cap(fader_value,0,1,color)
+    automation.indicator(self,auto_env)
     -- Pin the utility column to the padded right edge. Together with the
     -- channel's reserved width, this leaves a deliberate gap from the cap.
     local utility_left=fx2+4
@@ -3373,14 +4036,21 @@ function UI:mixer_strip(index,width,height)
     -- toggles depend on hidden selections elsewhere in the bank.
     if self:button("M##mixmute"..index,20,24,app:pad_muted(index) and C.red or nil) then app:set_pad_mute_many({index},not app:pad_muted(index)) end
     if self:button("S##mixsolo"..index,20,24,app:pad_soloed(index) and C.accent or nil) then app:set_pad_solo_many({index},not app:pad_soloed(index)) end
+    local inverted=controls.invert_polarity==true
+    if self:button("Ø##mixPolarity"..index,20,20,inverted and C.selected or C.button) then
+      set_control("invert_polarity",not inverted)
+    elseif r.ImGui_IsItemClicked(c,1) then
+      set_control("invert_polarity",false)
+    end
+    self:tooltip("Invert both channels before output and sends. Right-click to reset.")
     r.ImGui_EndGroup(c)
     r.ImGui_Text(c,string.format("%.1f dB",20*math.log(math.max(.0001,(volume/.5)^2),10)))
     if show_sends then
       local reverb_send=controls.reverb_send or 0
-      changed,reverb_send=self:knob("##mixrev"..index,"A",reverb_send,0,30,{hide_label=true,inside_label="A",on_shift_click=function()app:show_aux_fx_chain("aux_a")end,shift_hint="Shift-click: open AUX A FX chain"})
+      changed,reverb_send=self:knob("##mixrev"..index,"A",reverb_send,0,30,{automation_key="reverb_send",pad_index=index,hide_label=true,inside_label="A",on_shift_click=function()app:show_aux_fx_chain("aux_a")end,shift_hint="Shift-click: open AUX A FX chain"})
       if changed then set_control("reverb_send",reverb_send) end
       r.ImGui_SameLine(c);local delay_send=controls.delay_send or 0
-      changed,delay_send=self:knob("##mixdelay"..index,"B",delay_send,0,30,{hide_label=true,inside_label="B",on_shift_click=function()app:show_aux_fx_chain("aux_b")end,shift_hint="Shift-click: open AUX B FX chain"})
+      changed,delay_send=self:knob("##mixdelay"..index,"B",delay_send,0,30,{automation_key="delay_send",pad_index=index,hide_label=true,inside_label="B",on_shift_click=function()app:show_aux_fx_chain("aux_b")end,shift_hint="Shift-click: open AUX B FX chain"})
       if changed then set_control("delay_send",delay_send) end
     end
     -- Empty channel space is also a selection target. Interactive widgets keep
@@ -3436,14 +4106,18 @@ function UI:mixer_master_strip(width,height)
     r.ImGui_DrawList_AddLine(draw,x-2,y,x+14,y,C.text,1)
     r.ImGui_SameLine(c)
     local volume=math.max(0,math.min(2,app:master_value("D_VOL")))
+    local gesture,auto_env
+    gesture,volume,auto_env=automation.control(self,"##mixer_master_fader","volume",nil,track,volume)
     local changed,value=r.ImGui_VSliderDouble(c,"##mixer_master_fader",34,h,volume,0,2,"")
     local wheel_changed,wheel_value=self:wheel_adjust(value,0,2,.02,false,false)
     if wheel_changed then changed,value=true,wheel_value end
-    if r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then changed,value=true,1 end
-    self:tooltip("Master level — mouse wheel\nRight-click to reset to unity")
+    if self:automation_or_reset("volume",nil,track) then changed,value=true,1 end
+    self:tooltip("Master level — mouse wheel\nRight-click to reset to unity"..automation_hint)
+    changed=automation.edit(self,gesture,changed,value,r.ImGui_IsItemActive(c))
     if changed then app:set_master_value("D_VOL",value) end
     local fx1,fy1=r.ImGui_GetItemRectMin(c);local fx2,fy2=r.ImGui_GetItemRectMax(c);local unity_y=fy2-(fy2-fy1)*.5
     r.ImGui_DrawList_AddLine(draw,fx1-2,unity_y,fx2+2,unity_y,C.text,1)
+    automation.indicator(self,auto_env)
     if held>=1 then self.mixer_master_clip_until=r.time_precise()+2.5 end
     if r.time_precise()<(self.mixer_master_clip_until or 0) then r.ImGui_TextColored(c,C.red,"CLIP") end
     r.ImGui_Text(c,string.format("%.1f dB",20*math.log(math.max(.0001,volume),10)))
@@ -3479,7 +4153,7 @@ function UI:mixer_bus_strip(id,label,track,width,height,output)
     r.ImGui_TextColored(c,id=="master" and C.accent or C.text,label)
     r.ImGui_Separator(c)
     local pan=math.max(0,math.min(1,(app:track_value(track,"D_PAN",0)+1)/2))
-    local changed,value=self:pan_slider("##buspan"..id,pan,-1)
+    local changed,value=self:pan_slider("##buspan"..id,pan,-1,nil,track)
     if changed then app:set_track_value(track,"D_PAN",value*2-1) end
     -- Every fixed strip uses the same tall meter/fader span. Output send knobs
     -- consume the otherwise-empty footer instead of shortening OUT faders.
@@ -3495,17 +4169,22 @@ function UI:mixer_bus_strip(id,label,track,width,height,output)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_FrameBgActive(),C.step)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_SliderGrab(),0x00000000)
     r.ImGui_PushStyleColor(c,r.ImGui_Col_SliderGrabActive(),0x00000000)
+    local gesture,auto_env
+    gesture,volume,auto_env=automation.control(self,"##busfader"..id,"volume",nil,track,volume)
     local bus_max_db=20*math.log(2,10);local fader_value=fader_position(volume,bus_max_db)
     changed,fader_value=r.ImGui_VSliderDouble(c,"##busfader"..id,16,meter_h,fader_value,0,1,"")
     r.ImGui_PopStyleColor(c,5)
     if changed then value=fader_amplitude(fader_value,bus_max_db) else value=volume end
     local wheel_changed,wheel_value=self:wheel_adjust(value,0,2,.02,false,false);if wheel_changed then changed,value=true,wheel_value end
-    if r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then changed,value=value~=1,1 end
+    if self:automation_or_reset("volume",nil,track) then changed,value=value~=1,1 end
+    self:tooltip("Right-click to reset to unity"..automation_hint)
+    changed=automation.edit(self,gesture,changed,value,r.ImGui_IsItemActive(c))
     if changed then app:set_track_value(track,"D_VOL",value) end
     fader_value=fader_position(value,bus_max_db)
     local draw=r.ImGui_GetWindowDrawList(c);local fx1,fy1=r.ImGui_GetItemRectMin(c);local fx2,fy2=r.ImGui_GetItemRectMax(c);local unity_y=fy2-(fy2-fy1)*fader_position(1,bus_max_db)
     r.ImGui_DrawList_AddLine(draw,fx1-2,unity_y,fx2+2,unity_y,C.text,1)
     self:fader_cap(fader_value,0,1)
+    automation.indicator(self,auto_env)
     local utility_left=fx2+4
     local utility_right=mixer_row_screen_x+mixer_row_width
     local utility_screen_x=math.max(utility_left,utility_right-23)
@@ -3526,9 +4205,9 @@ function UI:mixer_bus_strip(id,label,track,width,height,output)
       -- Keep output sends in a low footer so their small knobs only cross the
       -- quiet bottom of the fader travel instead of its normal working range.
       r.ImGui_SetCursorPosY(c,math.max(r.ImGui_GetCursorPosY(c),height-66))
-      local send_a=output.aux_a_send or 0;changed,value=self:knob("##outauxa"..id,"A",send_a,0,20,{hide_label=true,inside_label="A",on_shift_click=function()app:show_aux_fx_chain("aux_a")end,shift_hint="Shift-click: open AUX A FX chain"})
+      local send_a=output.aux_a_send or 0;changed,value=self:knob("##outauxa"..id,"A",send_a,0,20,{automation_track=track,automation_key="aux_a",hide_label=true,inside_label="A",on_shift_click=function()app:show_aux_fx_chain("aux_a")end,shift_hint="Shift-click: open AUX A FX chain"})
       if changed then app:set_output_aux_send(output,"aux_a_send",value) end
-      local send_b=output.aux_b_send or 0;changed,value=self:knob("##outauxb"..id,"B",send_b,0,20,{hide_label=true,inside_label="B",on_shift_click=function()app:show_aux_fx_chain("aux_b")end,shift_hint="Shift-click: open AUX B FX chain"})
+      local send_b=output.aux_b_send or 0;changed,value=self:knob("##outauxb"..id,"B",send_b,0,20,{automation_track=track,automation_key="aux_b",hide_label=true,inside_label="B",on_shift_click=function()app:show_aux_fx_chain("aux_b")end,shift_hint="Shift-click: open AUX B FX chain"})
       if changed then app:set_output_aux_send(output,"aux_b_send",value) end
     end
     r.ImGui_EndGroup(c)
@@ -3551,6 +4230,7 @@ function UI:mixer_view(width,height)
   if rail then
     for i=1,8 do
       if self:button(string.char(64+i).."##mixer_bank_"..i,34,27,i==bank and C.selected or nil) then self:select_bank(i);bank=i end
+      automation.bank_menu(self,i)
     end
     r.ImGui_Separator(c)
     if self:icon_button("##mixer_outputs_toggle","outputs","Show or hide output submixes",34,30,self.mixer_show_outputs,nil,false,true) then self.mixer_show_outputs=not self.mixer_show_outputs end
@@ -3597,6 +4277,7 @@ function UI:instrument_pad_grid(width,height)
     local bank_height=math.max(24,math.floor((height-30)/8))
     for bank=1,8 do
       if self:button(string.char(64+bank).."##instrumentbank",42,bank_height,bank==app.rack.selected_bank and C.selected or nil) then self:select_bank(bank) end
+      automation.bank_menu(self,bank)
     end
     r.ImGui_EndGroup(c)
     r.ImGui_SameLine(c)
@@ -3628,6 +4309,135 @@ function UI:instrument_pad_grid(width,height)
   self:end_panel(visible)
 end
 
+function UI:pad_playable_seconds(c,index)
+    local pad=self.app:pad(index)
+    local path=type(pad.sample)=="table" and pad.sample.path or pad.sample
+    local duration=path and self.waveform_duration[path]
+    if not duration and path then
+      local src=self.host.PCM_Source_CreateFromFile(path)
+      if src then
+        duration=self.host.GetMediaSourceLength(src)
+        self.host.PCM_Source_Destroy(src)
+        self.waveform_duration[path]=duration
+      end
+    end
+    local pitch,cents=pad_pitch_values(c)
+    local length=(duration or 1)*math.max(.001,(c.sample_end or 1)-(c.sample_start or 0))*(c.stretch_ratio or 1)/((c.preserve_duration or c.timing_mode) and 1 or 2^((pitch+cents/100)/12))
+    return length
+end
+
+function UI:initialize_adsr_decay(c,index)
+  local pending=c.pending_adsr_decay
+  c.pending_adsr_decay=nil
+  if not pending or c.decay~=pending or c.decay_beats then return end
+  local gate=envelope.selected_gate(self.app,index,self.host)
+  if gate then
+    local seconds=envelope.default_adsr_decay(self:pad_playable_seconds(c,index),gate,c)
+    c.decay=envelope.time_control(seconds,envelope.DECAY_MAX_SECONDS)
+  end
+end
+
+function UI:switch_to_gate()
+  self:apply_selected_pad_control_edit(function(c,index)
+    local from_one_shot=(c.playback_mode or "one_shot")=="one_shot"
+    c.glide_auto_gate=nil; c.playback_mode="gate"
+    if not from_one_shot or c.envelope_mode=="adsr" then return end
+    local pending=c.pending_ahd_decay
+    envelope.cancel_auto_ahd(c)
+    if pending and pending==c.ahd_decay and not c.ahd_decay_beats then
+      c.ahd_decay=envelope.time_control(self:ahd_reset_seconds(c,index),envelope.DECAY_MAX_SECONDS)
+      c.original_ahd_decay,c.auto_gate_decay=pending,c.ahd_decay
+    end
+  end,true)
+end
+
+function UI:switch_to_one_shot()
+  self:apply_selected_pad_control_edit(function(c)
+    local was_gate=c.playback_mode=="gate"
+    c.glide_auto_gate=nil; c.playback_mode="one_shot"
+    if not was_gate or c.envelope_mode=="adsr" or not c.original_ahd_decay then return end
+    local original,expected=c.original_ahd_decay,c.auto_gate_decay
+    envelope.cancel_auto_ahd(c)
+    if expected and expected==c.ahd_decay and not c.ahd_decay_beats then
+      c.ahd_decay,c.pending_ahd_decay=original,original
+    end
+  end,true)
+end
+
+function UI:ahd_reset_seconds(c,index)
+  local gate=envelope.selected_gate(self.app,index,self.host)
+  return envelope.default_ahd_decay(self:pad_playable_seconds(c,index),gate,c,self:envelope_tempo())
+end
+
+function UI:reset_ahd_decay()
+  self:apply_selected_pad_control_edit(function(c,index)
+    if c.envelope_mode=="adsr" or c.playback_mode~="gate" then return end
+    c.ahd_decay=envelope.time_control(self:ahd_reset_seconds(c,index),envelope.DECAY_MAX_SECONDS)
+    envelope.cancel_auto_ahd(c)
+    c.ahd_decay_beats=nil
+  end,true)
+end
+
+function UI:reset_adsr_decay()
+  self:apply_selected_pad_control_edit(function(c,index)
+    if c.envelope_mode~="adsr" then return end
+    local gate=c.playback_mode=="gate" and envelope.selected_gate(self.app,index,self.host) or nil
+    local seconds=envelope.default_adsr_decay(self:pad_playable_seconds(c,index),gate,c)
+    c.decay=envelope.time_control(seconds,envelope.DECAY_MAX_SECONDS)
+    c.decay_beats=nil;c.pending_adsr_decay=nil
+  end,true)
+end
+
+function UI:apply_drum_preset(preset)
+  self:apply_selected_pad_control_edit(function(c,index)
+    local gate=c.playback_mode=="gate" and envelope.selected_gate(self.app,index,self.host) or nil
+    envelope.apply_drum_preset(c,preset,self:pad_playable_seconds(c,index),gate)
+  end,true)
+end
+
+function UI:drum_envelope_menu(id,controls,width)
+  local r,c=self.host,self.ctx
+  local popup="##drum_env_"..id
+  local sync=controls.envelope_mode=="adsr" and "decay_beats" or "ahd_decay_beats"
+  local active=controls.protect_transient or controls[sync]
+  if self:button((width<55 and "D +" or "DECAY +").."##"..id,width,18,active and C.selected or C.button) then
+    r.ImGui_OpenPopup(c,popup)
+  end
+  self:tooltip("Drum presets, tempo sync and transient protection")
+  self:drum_envelope_popup(popup,controls)
+end
+
+function UI:drum_envelope_popup(popup,controls)
+  local r,c=self.host,self.ctx
+  local sync=controls.envelope_mode=="adsr" and "decay_beats" or "ahd_decay_beats"
+  if not r.ImGui_BeginPopup(c,popup) then return end
+  r.ImGui_TextDisabled(c,"DRUM PRESETS")
+  for _,preset in ipairs(envelope.drum_presets) do
+    if r.ImGui_MenuItem(c,preset.name) then self:apply_drum_preset(preset) end
+  end
+  r.ImGui_Separator(c)
+  if r.ImGui_BeginMenu(c,"Decay sync") then
+    for _,option in ipairs({{"Free",0},{"1/64",.0625},{"1/32",.125},{"1/16",.25},{"1/8 triplet",1/3},{"1/8",.5},{"1/8 dotted",.75},{"1/4",1},{"1/2",2},{"1 bar (4/4)",4}}) do
+      if r.ImGui_MenuItem(c,option[1],"",(controls[sync] or 0)==option[2]) then
+        self:apply_selected_pad_control_edit(function(target)
+          local key=target.envelope_mode=="adsr" and "decay" or "ahd_decay"
+          local beats=target[key.."_beats"]
+          if option[2]==0 and beats then
+            target[key]=envelope.time_control(beats*60/self:envelope_tempo(),envelope.DECAY_MAX_SECONDS)
+          end
+          target[key.."_beats"]=option[2]>0 and option[2] or nil
+        end,true)
+      end
+    end
+    r.ImGui_EndMenu(c)
+  end
+  if r.ImGui_MenuItem(c,"Protect transient (5 ms)","",controls.protect_transient==true) then
+    self:apply_selected_pad_controls({protect_transient=not controls.protect_transient},true)
+  end
+  self:tooltip("Bypass Attack and hold full envelope level for at least 5 ms. Sample fades still apply.")
+  r.ImGui_EndPopup(c)
+end
+
 function UI:envelope_value_row(path,controls,width,id)
   local r,c=self.host,self.ctx
   local adsr=controls.envelope_mode=="adsr"
@@ -3642,17 +4452,25 @@ function UI:envelope_value_row(path,controls,width,id)
   end
   local duration=math.max(.001,(self.waveform_duration and self.waveform_duration[path or ""]) or 1)
   local transpose,cents=pad_pitch_values(controls)
-  local playable=duration*math.max(.001,(controls.sample_end or 1)-(controls.sample_start or 0))/math.max(.000001,2^((transpose+cents/100)/12))
+  local playable=duration*math.max(.001,(controls.sample_end or 1)-(controls.sample_start or 0))*(controls.stretch_ratio or 1)/((controls.preserve_duration or controls.timing_mode) and 1 or math.max(.000001,2^((transpose+cents/100)/12)))
   local field_width=math.max(1,(width-(#fields-1)*4)/#fields)
   local row_x,row_y=r.ImGui_GetCursorPos(c)
   for i,f in ipairs(fields) do
     if i>1 then r.ImGui_SameLine(c,0,4) end
     r.ImGui_SetCursorPos(c,row_x+(i-1)*(field_width+4),row_y)
     r.ImGui_BeginGroup(c)
+    local inactive=(f[2]=="release" and controls.playback_mode~="gate") or (f[2]=="attack" and controls.protect_transient==true)
+    r.ImGui_BeginDisabled(c,inactive)
     r.ImGui_AlignTextToFramePadding(c)
-    r.ImGui_TextDisabled(c,f[1])
-    local default=(f[2]=="decay" or f[2]=="ahd_decay") and envelope.time_control(playable*(adsr and DEFAULT_ADSR_DECAY_POSITION or DEFAULT_AHD_DECAY_POSITION),f[3]) or DEFAULTS[f[2]] or 0
+    local is_decay=f[2]=="decay" or f[2]=="ahd_decay"
+    if not is_decay then r.ImGui_TextDisabled(c,f[1]) end
+    local default=(f[2]=="decay" or f[2]=="ahd_decay") and envelope.time_control(adsr and envelope.default_adsr_decay(playable) or playable*DEFAULT_AHD_DECAY_POSITION,f[3]) or DEFAULTS[f[2]] or 0
+    if controls.envelope_v2 then
+      if f[2]=="release" then default=envelope.time_control(.08,f[3])
+      elseif f[2]=="sustain" then default=10^(-6/20) end
+    end
     local current=controls[f[2]]
+    if current==nil and (f[2]=="release" or f[2]=="sustain") then current=DEFAULTS[f[2]] end
     if current==nil then
       current=(f[2]=="decay" or f[2]=="ahd_decay") and (f[2]=="ahd_decay" and controls.decay or envelope.DEFAULT_DECAY_CONTROL) or default
       if current==nil then current=envelope.DEFAULT_DECAY_CONTROL end
@@ -3662,7 +4480,31 @@ function UI:envelope_value_row(path,controls,width,id)
     local _,shift=self:key_modifiers()
     local step=f[4]*(shift and .1 or 1)
     r.ImGui_SetNextItemWidth(c,field_width)
-    local format=f[3] and "%.1f ms" or (current==0 and "-inf dB" or "%.1f dB")
+    local beats=controls[f[2].."_beats"]
+    if beats then value=beats*60000/self:envelope_tempo() end
+    local decay_gesture,auto_env
+    if is_decay then
+      local base=envelope.time_control(value/1000,f[3])
+      local knob_width=field_width>=52 and 20 or 0
+      self:drum_envelope_menu(id,controls,field_width-knob_width)
+      if knob_width>0 then
+        r.ImGui_SameLine(c,0,2)
+        local did,v=self:knob("##"..id.."_decay_knob","Decay",base,default,18,{
+          hide_label=true,automation_key="decay",wheel_step=.005,
+          formatter=function(x)return envelope.format_time(envelope.time_seconds(x,f[3])) end})
+        if did then
+          self:apply_selected_pad_control_edit(function(target)
+            if f[2]=="ahd_decay" then envelope.cancel_auto_ahd(target) end
+            target[f[2]]=v;target[f[2].."_beats"]=nil
+          end,true)
+        end
+      end
+      local shown
+      decay_gesture,shown,auto_env=automation.control(self,"##"..id..f[2],"decay",self.app.selected_pad,nil,base)
+      if decay_gesture then value=envelope.time_seconds(shown,f[3])*1000 end
+      r.ImGui_SetNextItemWidth(c,field_width)
+    end
+    local format=beats and not decay_gesture and string.format("%.3g beats",beats) or f[3] and "%.1f ms" or (current==0 and "-inf dB" or "%.1f dB")
     local changed,next_value=r.ImGui_DragDouble(c,"##"..id..f[2],value,step,minimum,maximum,format)
     local hovered=r.ImGui_IsItemHovered(c)
     -- Register ownership before reading the wheel, including at value limits.
@@ -3678,6 +4520,19 @@ function UI:envelope_value_row(path,controls,width,id)
     end
     if wheel_changed then changed,next_value=true,wheel_value end
     local reset=hovered and r.ImGui_IsMouseClicked(c,1)
+    if is_decay then
+      automation.indicator(self,auto_env)
+      if reset and shift then automation.toggle(self.app,"decay",self.app.selected_pad);reset=false end
+      if decay_gesture then
+        changed=automation.edit(self,decay_gesture,changed,envelope.time_control(next_value/1000,f[3]),r.ImGui_IsItemActive(c))
+        reset=false
+      end
+    end
+    if f[2]=="hold" and reset and shift then
+      local next_beat=({[0]=.125,[.125]=.25,[.25]=.5,[.5]=1,[1]=2,[2]=4})[controls.hold_beats or 0]
+      self:apply_selected_pad_control_edit(function(target)target.hold_beats=next_beat end,true)
+      reset=false
+    end
     local hint="Drag or scroll to adjust; Shift for fine control\nDouble-click or Ctrl-click to type; right-click to reset"
     if f[2]=="fade_in" or f[2]=="fade_out" then
       hint=hint.."\nSource time: pitch changes the audible fade duration. Zero bypasses this fade."
@@ -3685,16 +4540,24 @@ function UI:envelope_value_row(path,controls,width,id)
       if not(controls.envelope_enabled==true or controls.envelope_enabled==1) then hint=hint.."\nEnvelope is bypassed. Values can be prepared before enabling it." end
       if f[2]=="release" then hint=hint.."\nStarts at Gate note-off; inactive in One Shot. Zero uses the engine's 1 ms safety release."
       elseif f[2]=="sustain" then hint=hint.."\n0 dB is full level; -inf is silence. Sustain does not loop the sample.\nLegacy ADSR holds full level when Decay is zero."
+      elseif f[2]=="decay" then hint=hint.."\nReset uses 20% of the sample, up to 150 ms and 70% of the gate remaining after Attack."
       elseif f[2]=="ahd_decay" then hint=hint.."\nAHD decays to silence; Envelope Off is the neutral setting."
       end
     end
-    self:tooltip(hint)
-    if changed or reset then
+    if f[2]=="hold" then hint=hint.."\nShift-right-click cycles beat lengths. Drag for free time." end
+    self:tooltip(is_decay and hint..automation_hint or hint)
+    if reset and f[2]=="decay" then self:reset_adsr_decay()
+    elseif reset and f[2]=="ahd_decay" and controls.playback_mode=="gate" then self:reset_ahd_decay()
+    elseif not inactive and (changed or reset) then
       next_value=math.max(minimum,math.min(maximum,next_value))
       local stored=reset and default or (f[3] and envelope.time_control(next_value/1000,f[3]) or envelope.sustain_from_db(next_value))
       local key=f[2]
-      self:apply_selected_pad_control_edit(function(target)target[key]=stored end,true)
+      self:apply_selected_pad_control_edit(function(target)
+        if key=="ahd_decay" then envelope.cancel_auto_ahd(target) end
+        target[key]=stored;target[key.."_beats"]=nil
+      end,true)
     end
+    r.ImGui_EndDisabled(c)
     r.ImGui_EndGroup(c)
   end
 end
@@ -3741,7 +4604,7 @@ function UI:instrument_sampler(width,height)
       r.ImGui_SameLine(c);if self:pad_button("##padcolor"..color_index,20,20,(tonumber(hex:sub(2),16)<<8)|0xFF,pad.color==hex) then app:set_pad_colors({app.selected_pad},hex) end
     end
     r.ImGui_Separator(c)
-    local knob_fields={{"Gain","volume",.5},{"Pan","pan",.5},{"Tune","pitch",.5}}
+    local knob_fields={{"Gain","volume",self:pad_gain_default()},{"Pan","pan",.5},{"Tune","pitch",.5}}
     for i,f in ipairs(knob_fields) do
       if i>1 then r.ImGui_SameLine(c) end
       local value=controls[f[2]]; if value==nil then value=DEFAULTS[f[2]] end
@@ -3823,7 +4686,7 @@ function UI:instrument_master(width,height)
     r.ImGui_Separator(c)
     r.ImGui_TextDisabled(c,"KIT")
     if self:icon_button("##savekit","save","Save kit",34,30) then app:save_kit() end
-    r.ImGui_SameLine(c);if self:icon_button("##loadkit","load","Load kit",34,30) then app:load_kit() end
+    r.ImGui_SameLine(c);if self:icon_button("##loadkit","load","Load kit",34,30) then self:load_kit() end
     if r.Track_GetPeakInfo then
       local track=app:master_track();local left=track and math.max(0,r.Track_GetPeakInfo(track,0)) or 0;local right=track and math.max(0,r.Track_GetPeakInfo(track,1)) or 0
       r.ImGui_TextDisabled(c,"OUTPUT METER")
@@ -3869,7 +4732,7 @@ function UI:instrument_sampler_docked(width,height)
     r.ImGui_Separator(c)
     r.ImGui_BeginGroup(c)
     r.ImGui_TextDisabled(c,"TONE")
-    local tone={{"Gain","volume",.5},{"Pan","pan",.5}}
+    local tone={{"Gain","volume",self:pad_gain_default()},{"Pan","pan",.5}}
     for i,field in ipairs(tone) do
       if i>1 then r.ImGui_SameLine(c) end
       local current=controls[field[2]];if current==nil then current=DEFAULTS[field[2]] end
@@ -3896,9 +4759,16 @@ function UI:instrument_sampler_docked(width,height)
     }
     for i,field in ipairs(filter_controls) do
       if i>1 then r.ImGui_SameLine(c) end
-      local changed,value=r.ImGui_VSliderDouble(c,"##docked_filter_"..field[1],32,68,field[2],field[4],field[5],"")
+      local slider_id="##docked_filter_"..field[1]
+      local key=({[2]="cutoff",[3]="resonance",[4]="drive"})[i]
+      local gesture,shown,auto_env=automation.control(self,slider_id,key,app.selected_pad,nil,field[2])
+      local changed,value=r.ImGui_VSliderDouble(c,slider_id,32,68,shown,field[4],field[5],"")
       if r.ImGui_IsItemHovered(c) then self:tooltip(field[6](value)) end
-      if r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then value=field[3];changed=true end
+      if key then
+        automation.indicator(self,auto_env)
+        if self:automation_or_reset(key,app.selected_pad) then value=field[3];changed=true end
+        changed=automation.edit(self,gesture,changed,value,r.ImGui_IsItemActive(c))
+      elseif r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then value=field[3];changed=true end
       if changed then field[7](value);self:queue_live_pad_controls() end
       if i==4 then
         if r.ImGui_Button(c,field[1].."##docked_drive_character",32,18) then controls.drive_character=controls.drive_character=="soft" and "hard" or "soft";self:queue_live_pad_controls() end
@@ -4087,6 +4957,7 @@ function UI:set_step_property_value(lane,step,property,value)
     -- create N hits inside the source step at the corresponding subdivision.
     step.repeat_count=value
   else
+    if property.key=="gate" then step.glide_extension=nil end
     step[property.key]=value
   end
 end
@@ -4095,6 +4966,7 @@ function UI:reset_step_property_value(lane,step,property)
   if property.kind=="divide" then
     self:set_step_property_value(lane,step,property,property.default or 1)
   else
+    if property.key=="gate" then step.glide_extension=nil end
     step[property.key]=model.deep_copy(property.default)
   end
 end
@@ -4289,26 +5161,172 @@ function UI:parameter_editor(height)
   self:end_panel(visible)
 end
 
+-- Both editors operate on the same selected pad and note-duration policy.
+function UI:pitch_tools(controls,id,width)
+  local r,c,app=self.host,self.ctx,self.app
+  local wave=id=="wave"
+  local midi=tonumber(controls.detected_pitch_midi)
+  local text=midi and ("Detected "..note_name(math.floor(midi+.5))) or "Detected �"
+  if not wave then
+    r.ImGui_SameLine(c,math.max(82,width-r.ImGui_CalcTextSize(c,text)-10))
+    r.ImGui_TextDisabled(c,text)
+  end
+  if not wave then r.ImGui_SetCursorPosY(c,30);sampler.pitch_controls(self,controls,"piano",r.ImGui_GetContentRegionAvail(c)) end
+  local size=wave and 66 or math.min(82,math.floor((r.ImGui_GetContentRegionAvail(c)-10)/3))
+  if self:button("DETECT##"..id.."_detect",size,26,C.selected) then app:detect_selected_pitch(false) end
+  self:tooltip("Detect the source note without changing the tuning.")
+  r.ImGui_SameLine(c,0,4)
+  if self:button("SNAP C##"..id.."_snap",size,26) then app:snap_detected_pitch_to_c() end
+  self:tooltip("Tune to the nearest C. Detect the pitch first if needed.")
+  r.ImGui_SameLine(c,0,4)
+  r.ImGui_BeginDisabled(c,controls.pre_snap_transpose==nil and controls.pre_snap_tune==nil)
+  if self:button("REVERT##"..id.."_revert",size,26) then app:revert_pitch_snap() end
+  r.ImGui_EndDisabled(c)
+  self:tooltip("Restore tuning from before Snap C.")
+  if wave then
+    if width>=310 then r.ImGui_SameLine(c,0,8) end
+    r.ImGui_TextDisabled(c,text)
+  end
+end
+
+-- Anchor movement at the press position in musical coordinates, including scroll.
+function UI:piano_target(ptr,x,y,count)
+  local dx=math.floor(x-ptr.anchor_x+.5)
+  local dy=math.floor(y-ptr.anchor_y+.5)
+  local first=ptr.source_step
+  local last=first+(ptr.source_span or 1)-1
+  if ptr.mode=="resize_right" then return math.max(first,math.min(count,last+dx,first+15)),ptr.source_pitch end
+  if ptr.mode=="resize_left" then return math.min(last,math.max(1,first+dx,last-15)),ptr.source_pitch end
+  if ptr.mode=="paint" then return math.max(1,first-15,math.min(count,first+15,math.floor(x)+1)),ptr.source_pitch end
+  return math.max(1,math.min(count-last+first,first+dx)),math.max(-12,math.min(24,ptr.source_pitch-dy))
+end
+
+-- Only gestures in the piano roll own these temporary edits. Older slides
+-- carry no ownership flags and never participate in automatic restoration.
+function UI:finish_glide_edit(lane)
+  local app=self.app
+  for i,source in ipairs(lane.steps) do
+    local link=source.glide_extension
+    if link then
+      local target=lane.steps[link.target]
+      if not source.enabled or source.gate~=link.applied then
+        source.glide_extension=nil
+      elseif not (target and target.enabled and target.slide and target.auto_glide and
+                  link.target>i and (link.target-i)*100==link.applied) then
+        source.gate=link.original
+        source.glide_extension=nil
+      end
+    end
+  end
+  local pad=app:pad()
+  local controls=pad.default_controls
+  if not controls.glide_auto_gate then return end
+  -- Playback mode belongs to the pad, including its other variations.
+  for _,pattern in ipairs(app.rack.patterns) do
+    for _,variation in ipairs(pattern.variations) do
+      for _,other in ipairs(variation.lanes) do
+        if other.pad_id==pad.id then
+          for _,step in ipairs(other.steps) do
+            if step.enabled and step.slide and step.auto_glide then return end
+          end
+        end
+      end
+    end
+  end
+  controls.glide_auto_gate=nil
+  if controls.playback_mode=="gate" then
+    controls.playback_mode="one_shot"
+    self:queue_live_pad_controls(app.selected_pad)
+  end
+end
+
+function UI:set_piano_glide(lane,index,ms)
+  local app=self.app
+  local note=lane.steps[index]
+  local controls=app:pad().default_controls
+  note.slide=ms~=nil
+  note.glide_ms=ms
+  if not ms then
+    note.auto_glide=nil
+    self:finish_glide_edit(lane)
+    return
+  end
+  if note.auto_glide then return end -- A time adjustment never changes lengths.
+  note.auto_glide=true
+  if controls.playback_mode~="gate" then
+    controls.glide_auto_gate=true
+    controls.playback_mode="gate"
+    self:queue_live_pad_controls(app.selected_pad)
+  end
+  self:extend_glide_source(lane,index)
+end
+
+function UI:extend_glide_source(lane,index)
+  local app=self.app
+  for i=index-1,1,-1 do
+    local source=lane.steps[i]
+    if source.cut then break end
+    if source.enabled then
+      local required=(index-i)*100
+      if required>1600 then
+        app.status="Glide needs a preceding note within 16 steps"
+      elseif source.gate<required then
+        source.glide_extension={original=source.gate,applied=required,target=index}
+        source.gate=required
+      end
+      break
+    end
+  end
+end
+
+function UI:piano_glide_knob(lane,controls)
+  local app=self.app
+  local pad_time=math.max(0,math.min(.5,tonumber(controls.glide) or 0))
+  local targets={}
+  if self.piano_selection_pad==app.selected_pad then
+    for i,note in ipairs(lane.steps) do
+      if self.piano_selected_steps[i] and note.enabled and note.slide then
+        targets[#targets+1]=note
+      end
+    end
+  end
+  local selected=targets[1]
+  local current=selected and selected.glide_ms and selected.glide_ms/1000 or pad_time
+  local reset=selected and (pad_time>0 and pad_time or .06) or 0
+  local changed,value=self:knob("##piano_glide",selected and "SLIDE" or "GLIDE",current,reset,40,
+    {minimum=selected and .004 or 0,maximum=.5,wheel_step=.005,
+     formatter=function(v)return v<=0 and "OFF" or string.format("%.0f ms",v*1000)end})
+  if selected then
+    if changed then
+      for _,note in ipairs(targets) do note.glide_ms=math.max(4,math.floor(value*1000+.5)) end
+      app:mark_dirty(false)
+    end
+    self:tooltip(("Selected glide: %d ms. Drag or scroll to change selected slides. Right-click resets to the pad default. Alt-click the note to remove glide."):format(math.floor(current*1000+.5)))
+  else
+    if changed then
+      self:apply_selected_pad_control_edit(function(target)
+        target.glide=value
+        if value>0 then target.glide_auto_gate=nil;target.playback_mode="gate" end
+      end,true)
+    end
+    self:tooltip("Pad glide default. Select a slide to edit its time. Alt-click a note to toggle glide.")
+  end
+end
+
 function UI:piano_roll_editor(height)
   local r,c,app=self.host,self.ctx,self.app
-  -- The tool rail is fixed. Only the keyboard/note canvas owns vertical
-  -- scrolling; horizontal movement remains mirrored from the sequencer.
+  -- Keep the tools independently scrollable when the editor is short.
   local visible=self:begin_panel("##piano_roll",0,height,no_scroll_flags(r))
   if visible then
     local lane=app:lane();local pad=app:pad();local top_pitch,bottom_pitch=24,-12;local row_count=top_pitch-bottom_pitch+1;local play_step=self:lane_play_step(lane)
     local keyboard_width=58;local tool_width=GRID_STEP_X-keyboard_width-3
-    local tools=self:begin_panel("##piano_tools",tool_width,height,no_scroll_flags(r))
+    local tools=self:begin_panel("##piano_tools",tool_width,height,0)
     if tools then
       local piano_controls=pad.default_controls or {};pad.default_controls=piano_controls
       r.ImGui_TextDisabled(c,"PITCH TOOLS")
-      local detected_midi=tonumber(piano_controls.detected_pitch_midi)
-      local detected_text=detected_midi and ("Detected: "..note_name(math.floor(detected_midi+.5))) or "Detected: —"
-      local detected_width=r.ImGui_CalcTextSize(c,detected_text)
-      r.ImGui_SameLine(c,math.max(82,tool_width-detected_width-10));r.ImGui_TextDisabled(c,detected_text)
-      if self:button("DETECT##piano_detect",84,26,C.selected) then app:detect_selected_pitch(false) end
-      r.ImGui_SameLine(c,0,5);if self:button("SNAP C##piano_snap",82,26) then app:snap_detected_pitch_to_c() end
-      r.ImGui_SameLine(c,0,5);if self:button("REVERT##piano_revert",82,26) then app:revert_pitch_snap() end
-      r.ImGui_Dummy(c,1,3)
+
+      self:pitch_tools(piano_controls,"piano",tool_width)
+      r.ImGui_Separator(c)
       if self:button("OCT -##piano_oct_down",72,26) then app:adjust_sample_octave(-1) end
       r.ImGui_SameLine(c,0,5);if self:button("OCT +##piano_oct_up",72,26) then app:adjust_sample_octave(1) end
       r.ImGui_SameLine(c,0,14)
@@ -4319,11 +5337,11 @@ function UI:piano_roll_editor(height)
       r.ImGui_SameLine(c,0,8)
       local gate_mode=piano_controls.playback_mode=="gate"
       if self:button("ONE SHOT##piano_playback_one",76,24,not gate_mode and C.selected or nil) then
-        self:apply_selected_pad_controls({playback_mode="one_shot"},true)
+        self:switch_to_one_shot()
       end
       r.ImGui_SameLine(c,0,4)
       if self:button("GATE##piano_playback_gate",54,24,gate_mode and C.selected or nil) then
-        self:apply_selected_pad_controls({playback_mode="gate"},true)
+        self:switch_to_gate()
       end
       r.ImGui_Dummy(c,1,4)
       if self:button("SELECT ALL##piano_select_all",92,24) then
@@ -4340,18 +5358,7 @@ function UI:piano_roll_editor(height)
       end
       self:tooltip("Extend selected notes to the next note; the final note reaches the lane end")
       r.ImGui_Dummy(c,1,5)
-      local glide=math.max(0,math.min(.5,tonumber(piano_controls.glide) or 0))
-      local glide_changed,glide_value=self:knob("##piano_glide","GLIDE",glide,0,40,{minimum=0,maximum=.5,wheel_step=.005,formatter=function(v)return v<=0 and "OFF" or string.format("%.0f ms",v*1000)end})
-      if glide_changed then
-        -- Glide is intentionally a one-control workflow. Enabling it places
-        -- the pad in Gate mode so touching notes can hand off the active voice;
-        -- turning it off does not silently change the user's playback mode.
-        self:apply_selected_pad_control_edit(function(target_controls)
-          target_controls.glide=glide_value
-          if glide_value>0 then target_controls.playback_mode="gate" end
-        end,true)
-      end
-      self:tooltip("Alt-click or Alt-drag a note to mark it as Slide.\nMouse wheel adjusts; right-click resets")
+      self:piano_glide_knob(lane,piano_controls)
       r.ImGui_SameLine(c,0,12)
       local xfade=math.max(0,math.min(100,tonumber(piano_controls.slide_crossfade_ms) or 20))
       local xfade_changed,xfade_value=self:knob("##piano_slide_xfade","XFADE",xfade,20,40,{minimum=0,maximum=100,wheel_step=1,formatter=function(v)return string.format("%.0f ms",v)end})
@@ -4399,6 +5406,7 @@ function UI:piano_roll_editor(height)
         -- weight carries the hierarchy: step, beat, then bar.
         local background=black and C.step or C.beat
         if math.floor((step_index-1)/4)%2==1 then background=blend_color(background,C.panel2,.07) end
+        if pitch_class==0 then background=blend_color(background,C.text,.035) end
         r.ImGui_DrawList_AddRectFilled(draw,x1,y1,x2,y2,background,1)
         r.ImGui_DrawList_AddLine(draw,x1,y2-1,x2,y2-1,(C.preview_grid&0xFFFFFF00)|0x48,1)
         local boundary=step_index-1
@@ -4418,8 +5426,8 @@ function UI:piano_roll_editor(height)
           if step.slide and r.ImGui_DrawList_AddTriangleFilled then
             r.ImGui_DrawList_AddTriangleFilled(draw,x1+1,y1+1,x1+9,y1+1,x1+1,y1+9,C.playhead)
           end
-          local selected=self.piano_selected_steps[owner] or owner==app.selected_step
-          local note_hovered=hover_row==row and mouse_x>=x1 and mouse_x<=x2
+          local selected=self.piano_selected_steps[owner]
+          local note_hovered=r.ImGui_IsItemHovered(c) and hover_row==row and mouse_x>=grid_clip_left and mouse_x>=x1 and mouse_x<=x2
           if selected or note_hovered then
             r.ImGui_DrawList_AddRect(draw,x1+1,y1+1,x2-1,y2-1,C.playhead,2,0,1.5)
             r.ImGui_DrawList_AddRectFilled(draw,x1+1,y1+4,x1+4,y2-4,C.playhead,1)
@@ -4428,6 +5436,37 @@ function UI:piano_roll_editor(height)
         end
       end
     end
+    -- Draw after all rows so a rising or falling connection stays visible.
+    local pad_ms=math.floor((controls.glide or 0)*1000+.5)
+    local default_ms=pad_ms>0 and pad_ms or 60
+    local step_ms=240000*lane.division_num/lane.division_den/self:envelope_tempo()
+    local drag=self.piano_pointer
+    if drag and drag.mode=="glide" and drag.lane==lane then
+      local delta=mouse_x-drag.start_x
+      if math.abs(delta)>3 then drag.moved=true end
+      drag.ms=math.max(4,math.min(500,math.floor(drag.initial_ms+delta*2+.5)))
+      if r.ImGui_SetTooltip then
+        r.ImGui_SetTooltip(c,("Glide %d ms%s"):format(drag.moved and drag.ms or drag.initial_ms,
+          controls.playback_mode=="gate" and "" or "  •  Enables Gate"))
+      end
+    end
+    local previous
+    for i=1,piano_steps do
+      local note=lane.steps[i]
+      if note.enabled and not note.cut then
+        local editing=drag and drag.lane==lane and drag.mode=="glide" and drag.source_step==i
+        local ms=editing and (drag.moved and drag.ms or drag.initial_ms) or note.slide and (note.glide_ms or pad_ms)
+        if previous and ms and ms>0 then
+          local x=grid_left+(i-1)*GRID_CELL_STRIDE
+          local y=top+(top_pitch-note.pitch_semitones+.5)*row_height
+          local end_x=x+GRID_CELL_STRIDE*ms/step_ms
+          local color=controls.playback_mode=="gate" and C.playhead or C.muted
+          r.ImGui_DrawList_AddLine(draw,x,top+(top_pitch-previous.pitch_semitones+.5)*row_height,end_x,y,color or C.accent,2)
+          r.ImGui_DrawList_AddCircleFilled(draw,end_x,y,3,color or C.accent)
+        end
+        previous=note
+      elseif note.cut then previous=nil end
+    end
     if play_step then
       local play_x=grid_left+(play_step-1)*GRID_CELL_STRIDE
       local _,window_y=r.ImGui_GetWindowPos(c);local _,window_height=r.ImGui_GetWindowSize(c)
@@ -4435,25 +5474,57 @@ function UI:piano_roll_editor(height)
       r.ImGui_DrawList_AddRectFilled(draw,play_x+2,marker_bottom-5,play_x+GRID_CELL_WIDTH-2,marker_bottom-1,playback_accent_color(),1)
     end
     if r.ImGui_DrawList_PopClipRect then r.ImGui_DrawList_PopClipRect(draw) end
-    -- Keyboard overlay: fixed horizontally, naturally scrolled vertically.
-    for row=0,row_count-1 do
-      local semitone=top_pitch-row;local midi=math.max(0,math.min(127,base_note+semitone));local y1=top+row*row_height;local y2=y1+row_height
-      local pitch_class=midi%12;local black=pitch_class==1 or pitch_class==3 or pitch_class==6 or pitch_class==8 or pitch_class==10
-      -- Chromatic rows share a continuous white key bed. Accidentals are
-      -- short black overlays, leaving the right side white like a piano.
-      local is_c=pitch_class==0
-      local key_color=row==hover_row and (is_c and 0x82B8DAFF or 0x9CCCEBFF) or (is_c and 0xBCC2C8FF or 0xD6D9DDFF)
-      r.ImGui_DrawList_AddRectFilled(draw,keyboard_left,y1,keyboard_left+keyboard_width,y2,key_color,1)
-      if black then r.ImGui_DrawList_AddRectFilled(draw,keyboard_left,y1,keyboard_left+keyboard_width*.52,y2,row==hover_row and C.selected or 0x07090CFF,1) end
-      r.ImGui_DrawList_AddRect(draw,keyboard_left,y1,keyboard_left+keyboard_width,y2,0x252B31FF,1,0,1)
-      if not black then
-        local label=pitch_known and note_name(midi) or (semitone==0 and "ROOT" or string.format("%+d",semitone))
-        r.ImGui_DrawList_AddText(draw,keyboard_left+keyboard_width-36,y1+3,0x252A30FF,label)
+    -- Natural keys meet at the centre of the accidental between them.
+    -- Paint and hit-test the shorter accidentals last, above that seam.
+    local hovered=r.ImGui_IsItemHovered(c)
+    local over_keys=hovered and mouse_x>=keyboard_left and mouse_x<keyboard_left+keyboard_width
+      and mouse_y>=top and mouse_y<bottom
+    local key_pitch
+    local function accidental(n)
+      local pc=n%12
+      return pc==1 or pc==3 or pc==6 or pc==8 or pc==10
+    end
+    local black_width=keyboard_width*.64
+    if r.ImGui_DrawList_PushClipRect then
+      r.ImGui_DrawList_PushClipRect(draw,keyboard_left,top,keyboard_left+keyboard_width,bottom,true)
+    end
+    for pass=1,2 do
+      local black=pass==2
+      for row=-1,row_count do
+        local semitone=top_pitch-row
+        local midi=base_note+semitone
+        if accidental(midi)==black then
+          local mid=top+(row+.5)*row_height
+          local y1=mid-row_height*(black and .45 or accidental(midi+1) and 1 or .5)
+          local y2=mid+row_height*(black and .45 or accidental(midi-1) and 1 or .5)
+          local x2=keyboard_left+(black and black_width or keyboard_width)
+          local hit=over_keys and mouse_x<x2 and mouse_y>=y1 and mouse_y<y2
+            and (black or mouse_x>=keyboard_left+black_width or
+              not accidental(base_note+top_pitch-hover_row) or
+              math.abs(mouse_y-top-(hover_row+.5)*row_height)>=row_height*.45)
+          if hit then key_pitch=math.max(bottom_pitch,math.min(top_pitch,semitone)) end
+          local fill=black and 0x15171BFF or 0xE1E3E5FF
+          local grid_hit=hovered and mouse_x>=grid_clip_left and mouse_x<right
+            and hover_row==row and row>=0 and row<row_count
+          if hit or grid_hit then fill=black and C.selected or blend_color(fill,C.accent,.38) end
+          r.ImGui_DrawList_AddRectFilled(draw,keyboard_left,y1,x2,y2,fill,black and 1.5 or 0)
+          if not black then r.ImGui_DrawList_AddLine(draw,keyboard_left,y1,x2,y1,0x50535AFF,1) end
+          if row>=0 and row<row_count then
+            local label=pitch_known and note_name(math.max(0,math.min(127,midi))) or
+              (semitone==0 and "ROOT" or string.format("%+d",semitone))
+            local tw,th=r.ImGui_CalcTextSize(c,label)
+            r.ImGui_DrawList_AddText(draw,black and keyboard_left+4 or x2-tw-5,mid-th*.5,
+              black and 0xFFFFFFFF or 0x252A30FF,label)
+            if semitone==0 then
+              r.ImGui_DrawList_AddRectFilled(draw,x2-3,mid-5,x2,mid+5,C.accent,1)
+            end
+          end
+        end
       end
     end
-    local hovered=r.ImGui_IsItemHovered(c)
-    if hovered and mouse_x>=keyboard_left and mouse_x<grid_clip_left and hover_row>=0 and hover_row<row_count then
-      if r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,0) and app.audition_notes~=false then self:audition_pad(app.selected_pad,110,false,top_pitch-hover_row) end
+    if r.ImGui_DrawList_PopClipRect then r.ImGui_DrawList_PopClipRect(draw) end
+    if key_pitch then
+      if r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,0) and app.audition_notes~=false then self:audition_pad(app.selected_pad,110,false,key_pitch) end
     elseif hovered and mouse_x>=grid_clip_left then
       local step_index=math.floor((mouse_x-grid_left)/GRID_CELL_STRIDE)+1
       local row=math.floor((mouse_y-top)/row_height);local semitone=top_pitch-row
@@ -4462,9 +5533,19 @@ function UI:piano_roll_editor(height)
         local right_click=r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1)
         local ctrl,_,alt=self:key_modifiers();local owner=note_owner_at(lane,step_index);local step=owner and lane.steps[owner] or lane.steps[step_index]
         local on_note=owner and math.floor((step.pitch_semitones or 0)+.5)==semitone
+        if on_note and r.ImGui_SetMouseCursor and r.ImGui_MouseCursor_ResizeEW then
+          local l=grid_left+(owner-1)*GRID_CELL_STRIDE
+          local h=piano_note_right(grid_left,owner,note_span_steps(lane,owner))
+          if math.min(math.abs(mouse_x-l),math.abs(mouse_x-h))<=math.min(7,(h-l)*.23) then
+            r.ImGui_SetMouseCursor(c,r.ImGui_MouseCursor_ResizeEW())
+          end
+        end
         if left_click then
           if alt and on_note then
-            step.slide=not step.slide;app.selected_step=owner;self.piano_selected_steps={[owner]=true};app:mark_dirty(false)
+            app.selected_step=owner;self.piano_selected_steps={[owner]=true}
+            self.piano_pointer={lane=lane,mode="glide",source_step=owner,source_pitch=semitone,
+              initial_ms=step.glide_ms or default_ms,start_x=mouse_x,start_y=mouse_y,
+              anchor_x=(mouse_x-grid_left)/GRID_CELL_STRIDE,anchor_y=(mouse_y-top)/row_height}
           elseif ctrl and on_note then
             self.piano_selected_steps[owner]=not self.piano_selected_steps[owner]
             app.selected_step=owner
@@ -4474,34 +5555,37 @@ function UI:piano_roll_editor(height)
             if not self.piano_selected_steps[owner] then self.piano_selected_steps={[owner]=true} end
             app.selected_step=owner
             local note_start=grid_left+(owner-1)*GRID_CELL_STRIDE;local note_end=piano_note_right(grid_left,owner,note_span_steps(lane,owner))
-            local mode=math.abs(mouse_x-note_start)<=6 and "resize_left" or (math.abs(mouse_x-note_end)<=6 and "resize_right" or "move")
-            self.piano_pointer={mode=mode,source_step=owner,source_pitch=semitone,
-              source_span=note_span_steps(lane,owner),start_x=mouse_x,start_y=mouse_y,duplicate=false,moved=false}
+            local edge=math.min(7,(note_end-note_start)*.23)
+            local mode=math.abs(mouse_x-note_start)<=edge and "resize_left" or (math.abs(mouse_x-note_end)<=edge and "resize_right" or "move")
+            self.piano_pointer={lane=lane,mode=mode,source_step=owner,source_pitch=semitone,
+              anchor_x=(mouse_x-grid_left)/GRID_CELL_STRIDE,anchor_y=(mouse_y-top)/row_height,source_span=note_span_steps(lane,owner),start_x=mouse_x,start_y=mouse_y,duplicate=false,moved=false}
           else
             self.piano_selected_steps={}
-            self.piano_pointer={mode="paint",source_step=step_index,source_pitch=semitone,start_x=mouse_x,start_y=mouse_y,last_cell=false,moved=false,slide=alt==true}
+            if app.audition_notes~=false then self:audition_pad(app.selected_pad,110,false,semitone) end
+            self.piano_pointer={lane=lane,mode="paint",anchor_x=(mouse_x-grid_left)/GRID_CELL_STRIDE,anchor_y=(mouse_y-top)/row_height,source_step=step_index,source_pitch=semitone,start_x=mouse_x,start_y=mouse_y,last_cell=false,moved=false,slide=alt==true}
           end
         elseif right_click then
-          self.piano_marquee={source_step=step_index,source_pitch=semitone,start_x=mouse_x,start_y=mouse_y}
+          self.piano_marquee={erase=on_note and owner,lane=lane,source_step=step_index,source_pitch=semitone,start_x=mouse_x,start_y=mouse_y}
         end
       end
     end
     local pointer=self.piano_pointer
+    if pointer and pointer.lane~=lane then self.piano_pointer=false;pointer=nil end
     if pointer and r.ImGui_IsMouseDown(c,0) then
-      if math.abs(mouse_x-pointer.start_x)>3 or math.abs(mouse_y-pointer.start_y)>3 then pointer.moved=true end
+      if math.abs(mouse_x-pointer.start_x)>3 or (pointer.mode=="move" and math.abs(mouse_y-pointer.start_y)>3) then pointer.moved=true end
       -- Empty-space dragging previews one sustained note. It intentionally
       -- does not paint a trail of independent triggers.
     end
     local marquee=self.piano_marquee
     if marquee and r.ImGui_IsMouseDown(c,1) and
       (math.abs(mouse_x-marquee.start_x)>4 or math.abs(mouse_y-marquee.start_y)>4) then marquee.moved=true end
-    local active_edge_drag=(pointer and pointer.moved and r.ImGui_IsMouseDown(c,0))or
+    local active_edge_drag=(pointer and pointer.mode~="glide" and pointer.moved and r.ImGui_IsMouseDown(c,0))or
       (marquee and marquee.moved and r.ImGui_IsMouseDown(c,1))
     if active_edge_drag then
       -- Only a real drag can auto-scroll. Clicking or holding near an edge
       -- remains inert until the pointer has crossed the drag threshold.
       if r.ImGui_GetScrollY and r.ImGui_SetScrollY then
-        local edge=30;local scroll_y=r.ImGui_GetScrollY(c)
+        local edge=14;local scroll_y=r.ImGui_GetScrollY(c)
         local max_scroll=r.ImGui_GetScrollMaxY and r.ImGui_GetScrollMaxY(c)or math.max(0,canvas_height-viewport_height)
         if mouse_y<viewport_top+edge then
           local distance=viewport_top+edge-mouse_y
@@ -4511,7 +5595,7 @@ function UI:piano_roll_editor(height)
           r.ImGui_SetScrollY(c,math.min(max_scroll,scroll_y+math.max(8,distance*.7)))
         end
       end
-      local horizontal_edge=30;local grid_viewport_right=left+available_width
+      local horizontal_edge=14;local grid_viewport_right=left+available_width
       local visible_grid_width=math.max(GRID_CELL_STRIDE,grid_viewport_right-grid_clip_left)
       local max_grid_scroll=math.max(0,lane.step_count*GRID_CELL_STRIDE-visible_grid_width)
       local next_scroll_x=scroll_x
@@ -4528,7 +5612,7 @@ function UI:piano_roll_editor(height)
       end
     end
     if pointer and (pointer.mode=="move" or pointer.mode=="resize_left" or pointer.mode=="resize_right" or pointer.mode=="paint") and pointer.moved and r.ImGui_IsMouseDown(c,0) and mouse_x>=grid_clip_left and hover_row>=0 and hover_row<row_count then
-      local target_step=math.floor((mouse_x-grid_left)/GRID_CELL_STRIDE)+1;local target_pitch=top_pitch-hover_row
+      local target_step,target_pitch=self:piano_target(pointer,(mouse_x-grid_left)/GRID_CELL_STRIDE,(mouse_y-top)/row_height,lane.step_count)
       local step_delta=target_step-pointer.source_step;local pitch_delta=target_pitch-pointer.source_pitch
       if r.ImGui_DrawList_PushClipRect then r.ImGui_DrawList_PushClipRect(draw,grid_clip_left,top,right,bottom,true) end
       if pointer.mode=="paint" then
@@ -4566,8 +5650,15 @@ function UI:piano_roll_editor(height)
       if r.ImGui_DrawList_PopClipRect then r.ImGui_DrawList_PopClipRect(draw) end
     end
     if pointer and not r.ImGui_IsMouseDown(c,0) then
-      local target_step=math.max(1,math.min(lane.step_count,math.floor((mouse_x-grid_left)/GRID_CELL_STRIDE)+1));local target_pitch=math.max(bottom_pitch,math.min(top_pitch,top_pitch-hover_row))
-      if pointer.mode=="move" and pointer.moved and mouse_x>=grid_clip_left and hover_row>=0 and hover_row<row_count then
+      local target_step,target_pitch=self:piano_target(pointer,(mouse_x-grid_left)/GRID_CELL_STRIDE,(mouse_y-top)/row_height,lane.step_count)
+      if pointer.mode=="move" and target_step==pointer.source_step and target_pitch==pointer.source_pitch then pointer.moved=false end
+      if pointer.mode=="resize_left" and target_step==pointer.source_step or pointer.mode=="resize_right" and target_step==pointer.source_step+pointer.source_span-1 then pointer.moved=false end
+      if pointer.mode=="glide" then
+        local note=lane.steps[pointer.source_step]
+        local enable=pointer.moved or not note.slide
+        self:set_piano_glide(lane,pointer.source_step,enable and (pointer.moved and pointer.ms or pointer.initial_ms) or nil)
+        app:mark_dirty(false)
+      elseif pointer.mode=="move" and pointer.moved and mouse_x>=grid_clip_left and hover_row>=0 and hover_row<row_count then
         local step_delta=target_step-pointer.source_step;local pitch_delta=target_pitch-pointer.source_pitch;local copies={}
         for source_step in pairs(self.piano_selected_steps) do local source=lane.steps[source_step];if source and source.enabled then copies[#copies+1]={index=source_step,step=model.deep_copy(source)} end end
         table.sort(copies,function(a,b)return a.index<b.index end)
@@ -4579,8 +5670,19 @@ function UI:piano_roll_editor(height)
           if not valid then break end
         end
         if valid then
+          -- Move a connected pair together, or reconnect the destination
+          -- after its old source has been restored.
+          if step_delta~=0 then
+            pointer.reconnect={}
+            for i,source in ipairs(lane.steps) do
+              local link=source.glide_extension
+              if link and self.piano_selected_steps[link.target] and source.gate==link.applied then
+                pointer.reconnect[#pointer.reconnect+1]=link.target+step_delta
+              end
+            end
+          end
           if not pointer.duplicate then for _,item in ipairs(copies) do clear_piano_note(lane.steps[item.index]) end end
-          local selection={};for _,item in ipairs(copies) do local destination_index=item.index+step_delta;trim_piano_overlaps(lane,destination_index,destination_index+item.destination_span-1);local destination=lane.steps[destination_index];if destination then for key,value in pairs(item.step) do destination[key]=value end;destination.enabled=true;destination.cut=false;destination.gate=item.destination_span*100;destination.pitch_semitones=math.max(bottom_pitch,math.min(top_pitch,(item.step.pitch_semitones or 0)+pitch_delta));selection[destination_index]=true end end
+          local selection={};for _,item in ipairs(copies) do local destination_index=item.index+step_delta;trim_piano_overlaps(lane,destination_index,destination_index+item.destination_span-1);local destination=lane.steps[destination_index];if destination then destination.glide_ms=nil;destination.auto_glide=nil;destination.glide_extension=nil;for key,value in pairs(item.step) do destination[key]=value end;destination.enabled=true;destination.cut=false;destination.pitch_semitones=math.max(bottom_pitch,math.min(top_pitch,(item.step.pitch_semitones or 0)+pitch_delta));selection[destination_index]=true end end
           self.piano_selected_steps=selection;app.selected_step=target_step;app:mark_dirty(false)
           if pitch_delta~=0 and app.audition_notes~=false then self:audition_pad(app.selected_pad,110,false,target_pitch) end
         end
@@ -4589,32 +5691,33 @@ function UI:piano_roll_editor(height)
         local first=pointer.mode=="resize_left" and math.min(old_last,math.max(1,target_step)) or old_first
         local last=pointer.mode=="resize_right" and math.max(old_first,math.min(lane.step_count,target_step)) or old_last
         clear_piano_note(lane.steps[old_first]);trim_piano_overlaps(lane,first,last)
-        local destination=lane.steps[first];for key,value in pairs(source) do destination[key]=value end
-        destination.enabled=true;destination.cut=false;destination.gate=(last-first+1)*100
+        local destination=lane.steps[first];destination.glide_ms=nil;destination.auto_glide=nil;destination.glide_extension=nil;for key,value in pairs(source) do destination[key]=value end
+        destination.enabled=true;destination.cut=false;destination.glide_extension=nil;destination.gate=(last-first+1)*100
         self.piano_selected_steps={[first]=true};app.selected_step=first;app:mark_dirty(false)
-      elseif pointer.mode=="move" and not pointer.moved then
-        local source=lane.steps[pointer.source_step]
-        if source and source.enabled and math.floor((source.pitch_semitones or 0)+.5)==pointer.source_pitch then
-          source.enabled=false;source.cut=false;source.slide=false;source.pitch_semitones=0;source.pitch_cents=0;source.gate=100;self.piano_selected_steps[pointer.source_step]=nil
-          app.selected_step=pointer.source_step;app:mark_dirty(false)
-        end
-      elseif (pointer.mode=="resize_left" or pointer.mode=="resize_right") and not pointer.moved then
-        local source=lane.steps[pointer.source_step];clear_piano_note(source)
-        self.piano_selected_steps[pointer.source_step]=nil;app.selected_step=pointer.source_step;app:mark_dirty(false)
       elseif pointer.mode=="paint" and pointer.moved then
         local first=math.max(1,math.min(pointer.source_step,target_step));local last=math.min(lane.step_count,math.max(pointer.source_step,target_step))
         trim_piano_overlaps(lane,first,last)
-        local source=lane.steps[first];source.enabled=true;source.cut=false;source.slide=pointer.slide==true;source.pitch_semitones=pointer.source_pitch;source.gate=(last-first+1)*100
+        local source=lane.steps[first];source.enabled=true;source.cut=false;source.slide=false;source.auto_glide=nil;source.glide_ms=nil;source.glide_extension=nil;source.pitch_semitones=pointer.source_pitch;source.gate=(last-first+1)*100
         self.piano_selected_steps={[first]=true};app.selected_step=first;app:mark_dirty(false)
       elseif not pointer.moved and pointer.mode=="paint" then
         local source=lane.steps[pointer.source_step]
         trim_piano_overlaps(lane,pointer.source_step,pointer.source_step)
-        source.enabled=true;source.cut=false;source.slide=pointer.slide==true;source.pitch_semitones=pointer.source_pitch;source.gate=100
-        app.selected_step=pointer.source_step;app:mark_dirty(false)
+        source.enabled=true;source.cut=false;source.slide=false;source.auto_glide=nil;source.glide_ms=nil;source.glide_extension=nil;source.pitch_semitones=pointer.source_pitch;source.gate=100
+        app.selected_step=pointer.source_step;self.piano_selected_steps={[pointer.source_step]=true};app:mark_dirty(false)
+      end
+      if pointer.mode=="paint" and pointer.slide then
+        self:set_piano_glide(lane,app.selected_step,default_ms)
+      end
+      if pointer.mode~="glide" and (pointer.moved or pointer.mode=="paint") then self:finish_glide_edit(lane) end
+      if pointer.reconnect then
+        for _,index in ipairs(pointer.reconnect) do
+          local target=lane.steps[index]
+          if target and target.enabled and target.auto_glide then self:extend_glide_source(lane,index) end
+        end
       end
       self.piano_pointer=false
     end
-    if self.piano_marquee and r.ImGui_IsMouseDown(c,1) then
+    if self.piano_marquee and self.piano_marquee.moved and r.ImGui_IsMouseDown(c,1) then
       local marquee=self.piano_marquee
       -- Edge scrolling keeps a right-drag marquee moving through pitches that
       -- are outside the current viewport. The source anchor is musical
@@ -4633,7 +5736,17 @@ function UI:piano_roll_editor(height)
       local low_pitch,high_pitch=math.min(marquee.source_pitch,current_pitch),math.max(marquee.source_pitch,current_pitch)
       local selection={};for index=first_step,last_step do local note=lane.steps[index];local pitch=math.floor((note.pitch_semitones or 0)+.5);if note.enabled and pitch>=low_pitch and pitch<=high_pitch then selection[index]=true end end
       self.piano_selected_steps=selection
-    elseif self.piano_marquee and not r.ImGui_IsMouseDown(c,1) then self.piano_marquee=false end
+    elseif self.piano_marquee and not r.ImGui_IsMouseDown(c,1) then
+      local m=self.piano_marquee
+      if m.lane==lane and not m.moved and math.abs(mouse_x-m.start_x)<=4 and math.abs(mouse_y-m.start_y)<=4 then
+        if m.erase then
+          clear_piano_note(lane.steps[m.erase]);self:finish_glide_edit(lane);self.piano_selected_steps[m.erase]=nil;app:mark_dirty(false)
+        elseif hovered then
+          self:audition_pad(app.selected_pad,110,false,m.source_pitch)
+        end
+      end
+      self.piano_marquee=false
+    end
     r.ImGui_SetCursorPosX(c,start_x);r.ImGui_SetCursorPosY(c,start_y+canvas_height);r.ImGui_Dummy(c,1,1)
     end
     self:end_panel(piano_visible)
@@ -4680,6 +5793,9 @@ function UI:frame()
   -- the hovered slider active until the next click. Allow their dirty state
   -- to flush on the normal 30 ms debounce instead of waiting for focus loss.
   self.wheel_commit=false
+  if self.automation_gesture and (not r.ImGui_IsMouseDown(c,0) or (self.app.host.GetPlayState()&3)~=1) then
+    self:finish_automation()
+  end
   if self:project_save_dialog_open() then
     -- ReaImGui contexts must be advanced every deferred cycle. Keep the same
     -- window alive with a minimal frame, but do not inspect samples or touch
@@ -4769,7 +5885,16 @@ function UI:frame()
     self:perf_end("top toolbar UI",section_started)
     local available_width,available_height=r.ImGui_GetContentRegionAvail(c)
     section_started=self:perf_begin()
-    if self.main_view=="mixer" then
+    if self.main_view=="sampler" then
+      local side=available_width>=1080 and math.min(360,available_width-790) or 0
+      self.wave_grid_visible=side>0
+      sampler.draw(self,available_width-side-4,available_height,C)
+      if side>0 then
+        r.ImGui_SameLine(c,0,4)
+        self:right_inspector(side,available_height)
+      end
+      self:perf_end("main content UI",section_started)
+    elseif self.main_view=="mixer" then
       local view_started=self:perf_begin()
       self:mixer_view(available_width,available_height)
       self:perf_end("mixer view UI",view_started)
@@ -4871,6 +5996,8 @@ function UI:frame()
     if #self.app.structural_queue>0 and now>=(self.next_structural_work or 0) then
       self.next_structural_work=now+.25
       self.app:process_structural_queue(math.huge)
+    elseif self.waveform_detail_request and now>=self.waveform_detail_request.ready and #self.waveform_queue==0 then
+      self:process_waveform_detail()
     elseif #self.waveform_queue>0 and now>=(self.next_waveform_work or 0) then
       self.next_waveform_work=now+.10
       self:process_waveform_queue(1)

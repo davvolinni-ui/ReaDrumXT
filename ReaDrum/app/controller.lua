@@ -76,8 +76,11 @@ local function sample_name(pad)
   return (path:match("([^/\\]+)%.[^%.]+$") or path:match("([^/\\]+)$")):gsub("[%c]",""):sub(1,64)
 end
 
-local function initialize_sample_envelope(host,pad,path)
+local function initialize_sample_envelope(app,pad,path)
+  local host=app.host
   local controls=pad.default_controls or {};pad.default_controls=controls
+  controls.root_note,controls.root_quality,controls.root_cents=nil,nil,nil
+  if pad.native_source and pad.native_source.cache~=path then pad.native_source=nil end
   if controls.ahd_decay~=nil or not(host.PCM_Source_CreateFromFile and host.GetMediaSourceLength) then return end
   local source=host.PCM_Source_CreateFromFile(path);if not source then return end
   -- Parentheses collapse REAPER's (length, is_quarter_notes) return pair to
@@ -92,10 +95,24 @@ local function initialize_sample_envelope(host,pad,path)
     transpose=math.floor(total+(total>=0 and .5 or -.5));cents=(total-transpose)*100
   end
   local playback_rate=math.max(.000001,2^(((transpose or 0)+(cents or 0)/100)/12))
-  -- Initial AHD decay fades to silence at the sample boundary. Enabling it
-  -- shapes the level throughout the sample; it is not a bypass envelope.
-  local default_decay=duration*math.max(.001,trim_end-trim_start)/playback_rate
-  controls.ahd_decay=envelope.time_control(default_decay,envelope.DECAY_MAX_SECONDS)
+  local gate=envelope.selected_gate(app,pad.logical_index,host)
+  local default_decay=duration*math.max(.001,trim_end-trim_start)*(controls.stretch_ratio or 1)/((controls.preserve_duration or controls.timing_mode) and 1 or playback_rate)
+  local ahd=envelope.default_ahd_decay(default_decay,gate,controls,envelope.tempo(host))
+  controls.ahd_decay=envelope.time_control(ahd,envelope.DECAY_MAX_SECONDS)
+  -- Only a freshly created One Shot default can follow the first explicit Gate switch.
+  if controls.playback_mode~="gate" and not controls.ahd_decay_beats then
+    controls.pending_ahd_decay=controls.ahd_decay
+  end
+  -- Only newly initialized sounds receive the new ADSR preset. Rack load never calls this.
+  if controls.envelope_v2==nil and controls.envelope_mode~="adsr" and controls.decay==nil and controls.sustain==nil and controls.release==nil then
+    controls.envelope_v2=true
+    controls.decay=envelope.time_control(envelope.default_adsr_decay(default_decay,gate,controls),envelope.DECAY_MAX_SECONDS)
+    -- A new AHD pad may be loaded before the first note is written.
+    -- Only that untouched placeholder can be initialized on first ADSR use.
+    if not gate then controls.pending_adsr_decay=controls.decay end
+    controls.sustain=10^(-6/20)
+    controls.release=envelope.time_control(.08,envelope.RELEASE_MAX_SECONDS)
+  end
 end
 
 local function audio_rate(host, project, track, fx)
@@ -234,9 +251,10 @@ end
 function Controller:pattern() return self.rack.patterns[self.pattern_index] end
 function Controller:variation() return self:pattern().variations[self.variation_index] end
 function Controller:pad(index) return self.rack.pads[index or self.selected_pad] end
-function Controller:lane(index)
-  local wanted = self:pad(index).id
-  for _, lane in ipairs(self:variation().lanes) do if lane.pad_id == wanted then return lane end end
+function Controller:lane(index,variation)
+  local pad=self:pad(index)
+  if not pad then return nil end
+  for _,lane in ipairs((variation or self:variation()).lanes) do if lane.pad_id==pad.id then return lane end end
 end
 function Controller:step() return self:lane().steps[self.selected_step] end
 
@@ -485,12 +503,33 @@ function Controller:dispatcher(track)
   self.adapter:hide_fx(track,index)
   return index
 end
+-- Dispatcher sliders carry engine messages. REAPER auto-arms changed FX
+-- parameters even while stopped. Restore the mode before returning to the UI.
+local function update_dispatcher(r,track,write)
+  if not r.GetTrackAutomationMode or not r.SetTrackAutomationMode then return write() end
+  local mode=r.GetTrackAutomationMode(track)
+  local override=r.GetGlobalAutomationOverride and r.GetGlobalAutomationOverride() or -1
+  local effective=override>=0 and override or mode
+  if effective<2 then return write() end
+  local function set(m)
+    if override>=0 then r.SetGlobalAutomationOverride(m)
+    else r.SetTrackAutomationMode(track,m) end
+  end
+  set(0)
+  local ok,a,b=pcall(write)
+  set(effective)
+  if not ok then error(a,0) end
+  return a,b
+end
+
 function Controller:reset_dispatcher_schedule()
   local track=self:find_track("sequencer")
   if not track or not self.host.TrackFX_GetParam or not self.host.TrackFX_SetParam then return false end
   local fx=self:dispatcher(track)
   local value=self.host.TrackFX_GetParam(track,fx,27) or 0
-  self.host.TrackFX_SetParam(track,fx,27,value>=.5 and 0 or 1)
+  update_dispatcher(self.host,track,function()
+    self.host.TrackFX_SetParam(track,fx,27,value>=.5 and 0 or 1)
+  end)
   return true
 end
 function Controller:set_fill(enabled)
@@ -688,7 +727,7 @@ function Controller:runtime_rack(yield_hook)
           local first_step_index=((tonumber(runtime_lane.phase) or 0)%runtime_lane.step_count)+1
           local first_step=runtime_lane.steps[first_step_index]
           if first_step and not first_step.cut and (tonumber(first_step.timing_offset) or 0)<0 then first_step.timing_offset=0 end
-          if glide_timing_lock then
+          do
             -- Match rendered MIDI's legato rule in the published pattern: when
             -- a note ends exactly at a following slide, overlap it by one MIDI
             -- tick. The existing dispatcher then submits ordinary timestamped
@@ -697,13 +736,16 @@ function Controller:runtime_rack(yield_hook)
             local step_qn=4*runtime_lane.division_num/runtime_lane.division_den
             local tick_gate=100/(step_qn*960)
             for slide_index,slide_step in ipairs(runtime_lane.steps) do
-              if slide_step.enabled and not slide_step.cut and slide_step.slide then
+              if slide_step.enabled and not slide_step.cut and slide_step.slide and (glide_timing_lock or slide_step.glide_ms) then
                 for distance=1,step_count do
                   local previous_index=((slide_index-distance-1)%step_count)+1
                   local previous=runtime_lane.steps[previous_index]
                   if previous.enabled and not previous.cut then
                     local boundary_gate=distance*100
-                    if math.abs((tonumber(previous.gate) or 0)-boundary_gate)<.000001 then
+                    local link=previous.glide_extension
+                    local auto_touch=slide_step.auto_glide and link and link.target==slide_index and
+                      link.applied==boundary_gate and lane.steps[previous_index].gate==boundary_gate
+                    if auto_touch or math.abs((tonumber(previous.gate) or 0)-boundary_gate)<.000001 then
                       previous.gate=math.min(1600,boundary_gate+tick_gate)
                     end
                     break
@@ -783,7 +825,8 @@ function Controller:publish()
   end
   local track,fx,image,map=self:build_publish_payload()
   local runtime_base,map_base=snapshot_bases(self.rack)
-  local accepted, analysis = snapshot.write_admitted_pair_fx(self.host, track, fx, image, map, {
+  local accepted, analysis = update_dispatcher(self.host,track,function()
+  local ok, result = snapshot.write_admitted_pair_fx(self.host, track, fx, image, map, {
     gmem_name = "ReaDrumSnapshot", runtime_base = runtime_base, map_base = map_base,
     token = image.revision, promote_token = image.revision, max_block_samples = 16384,
   })
@@ -791,6 +834,8 @@ function Controller:publish()
   self.host.TrackFX_SetParam(track,fx,65,1) -- map the rotated one-channel 128-note range to pads
   local playback=self.rack.playback_mode=="rendered" and 0 or (self.rack.playback_mode=="events" and 2 or 1)
   self.host.TrackFX_SetParam(track,fx,66,playback)
+  return ok,result
+  end)
   assert(accepted, type(analysis) == "table" and table.concat(analysis.reasons or {}, "; ") or tostring(analysis))
   if self.restore_variation then
     -- The running dispatcher preserves its old selection across commits.
@@ -862,11 +907,13 @@ function Controller:process_publish(budget)
       local runtime_base,map_base=task.runtime_base,task.map_base
       host.gmem_write(runtime_base+2,#image.words);host.gmem_write(runtime_base+3,image.checksum);host.gmem_write(runtime_base+4,image.revision);host.gmem_write(runtime_base+1,snapshot_v2.VERSION);host.gmem_write(runtime_base,snapshot_v2.MAGIC)
       host.gmem_write(map_base+2,#map.words);host.gmem_write(map_base+3,map.checksum);host.gmem_write(map_base+4,map.words[5]);host.gmem_write(map_base+1,transport.VERSION);host.gmem_write(map_base,transport.MAGIC)
+      update_dispatcher(host,track,function()
       host.TrackFX_SetParam(track,fx,28,snapshot_v2.MAGIC);host.TrackFX_SetParam(track,fx,29,snapshot_v2.VERSION);host.TrackFX_SetParam(track,fx,30,runtime_base);host.TrackFX_SetParam(track,fx,31,#image.words);host.TrackFX_SetParam(track,fx,32,image.checksum);host.TrackFX_SetParam(track,fx,33,token)
       host.TrackFX_SetParam(track,fx,37,transport.MAGIC);host.TrackFX_SetParam(track,fx,38,transport.VERSION);host.TrackFX_SetParam(track,fx,39,map_base);host.TrackFX_SetParam(track,fx,40,#map.words);host.TrackFX_SetParam(track,fx,41,map.checksum);host.TrackFX_SetParam(track,fx,42,token)
       host.TrackFX_SetParam(track,fx,36,token);host.TrackFX_SetParam(track,fx,43,token)
       local playback=self.rack.playback_mode=="rendered" and 0 or (self.rack.playback_mode=="events" and 2 or 1)
       host.TrackFX_SetParam(track,fx,64,self.fill and 1 or 0);host.TrackFX_SetParam(track,fx,65,1);host.TrackFX_SetParam(track,fx,66,playback)
+      end)
       self.publish_task=nil;self.publish_awaiting_revision=token;self.status="Engine revision "..token.." published";return true
     end
   end
@@ -1054,13 +1101,13 @@ function Controller:poll_sampler_loads(limit)
   return result
 end
 
-function Controller:audition_pad(index,velocity,pitch_semitones)
+function Controller:audition_pad(index,velocity,pitch_semitones,first,last)
   local pad=self:pad(index);if not pad or pad.sample==false then return false end
   local logical=math.max(1,math.floor(tonumber(pad.logical_index) or index or 1))-1
   local namespace=math.max(0,math.min(sampler_bank.MAX_NAMESPACE,math.floor(tonumber(self.rack.engine_namespace) or 0)))
   sampler_bank.audition(self.host,math.floor(logical/16),logical%16,
     math.max(0,math.min(127,69+math.floor((pitch_semitones or 0)+.5))),
-    math.max(1,math.min(127,math.floor((velocity or 100)+.5))),namespace)
+    math.max(1,math.min(127,math.floor((velocity or 100)+.5))),namespace,first,last)
   return true
 end
 
@@ -1133,7 +1180,9 @@ function Controller:flush(force,options)
     if self.structural_dirty then
       self:reset_dispatcher_schedule()
       local filter=next(self.structural_pad_ids or {}) and self.structural_pad_ids or nil
-      local report=lifecycle.reconcile(self.adapter,self.rack,{engine="sampler_bank",sampler_cache=self.sampler_cache,pad_ids=filter,delete_empty_tracks=options.delete_empty_tracks==true,undo_label=options.undo_label})
+      local report=lifecycle.reconcile(self.adapter,self.rack,{engine="sampler_bank",sampler_cache=self.sampler_cache,pad_ids=filter,delete_empty_tracks=options.delete_empty_tracks==true,undo_label=options.undo_label,previous_order=self.bank_pad_order})
+      self.bank_pad_order={}
+      for i,pad in ipairs(self.rack.pads) do self.bank_pad_order[i]=pad.id end
       self.sampler_cache=report.sampler_cache or self.sampler_cache
       self.bank_tracks=report.bank_tracks or self.bank_tracks
       self:invalidate_track_cache()
@@ -1210,8 +1259,10 @@ function Controller:request_engine_variation()
   local track=self:find_track("sequencer");if not track then return end
   local fx=self:dispatcher(track);local target=self:active_variation_number();self.variation_request_token=((self.variation_request_token or 0)%16777214)+1
   if (self.host.GetPlayState()&1)==0 then self.engine_active_variation=target end
-  self.host.TrackFX_SetParam(track,fx,69,target)
-  self.host.TrackFX_SetParam(track,fx,70,self.variation_request_token)
+  update_dispatcher(self.host,track,function()
+    self.host.TrackFX_SetParam(track,fx,69,target)
+    self.host.TrackFX_SetParam(track,fx,70,self.variation_request_token)
+  end)
 end
 
 function Controller:create_variation_event()
@@ -1290,7 +1341,7 @@ function Controller:render_variation_to_midi()
       local rendered_pad=self.rack.pads[event.pad];local rendered_controls=rendered_pad and rendered_pad.default_controls or {}
       notes[#notes+1]={start_qn=start_qn,end_qn=math.max(start_qn+.001,end_qn),pad=pad_zero,pitch=self:pad_midi_note(pad_zero+1),velocity=event.velocity,
         transpose=(event.note or 69)-69,pitch_cents=event.pitch_cents or 0,pan=event.pan or 0,slide=event.slide==true,transient_shift=event.transient_shift or 0,
-        glide=math.max(0,math.min(.5,tonumber(rendered_controls.glide) or 0)),filter_cutoff=event.filter_cutoff or 1,
+        explicit_glide=event.glide_ms~=nil,glide=event.glide_ms and event.glide_ms/1000 or math.max(0,math.min(.5,tonumber(rendered_controls.glide) or 0)),filter_cutoff=event.filter_cutoff or 1,
         filter_resonance=event.filter_resonance or 0,drive=event.drive or 0}
     end
   end
@@ -1313,7 +1364,7 @@ function Controller:render_variation_to_midi()
     local total_pitch=math.max(-24,math.min(24,note.transpose+note.pitch_cents/100))
     note.bend=math.max(0,math.min(16383,math.floor(8192+total_pitch*8192/24+.5)))
     note.pan_cc=math.max(0,math.min(127,math.floor((math.max(-100,math.min(100,note.pan))+100)*127/200+.5)))
-    note.slide_cc=note.slide and 127 or 0;note.shift_cc=math.max(0,math.min(127,math.floor(note.transient_shift*127+.5)));note.glide_cc=math.max(0,math.min(127,math.floor(note.glide*254+.5)))
+    note.slide_cc=note.slide and (note.explicit_glide and 126 or 127) or 0;note.shift_cc=math.max(0,math.min(127,math.floor(note.transient_shift*127+.5)));note.glide_cc=math.max(0,math.min(127,math.floor(note.glide*254+.5)))
     note.cutoff_cc=math.max(0,math.min(127,math.floor(note.filter_cutoff*127+.5)));note.resonance_cc=math.max(0,math.min(127,math.floor(note.filter_resonance*127+.5)));note.drive_cc=math.max(0,math.min(127,math.floor(note.drive*127+.5)))
     -- Swing can make the short half of a pair begin before the preceding
     -- same-pad note has ended. Reusing its channel/pitch lets that older MIDI
@@ -1573,7 +1624,7 @@ function Controller:duplicate_lane_steps(lane_indices)
   lane_indices=lane_indices or {};if #lane_indices==0 then lane_indices={self.selected_pad} end
   local duplicated=0;local full=0
   for _,lane_index in ipairs(lane_indices) do
-    local lane=self:variation().lanes[lane_index]
+    local lane=self:lane(lane_index)
     if lane then
       local source_count=lane.step_count
       if source_count>=64 then full=full+1 else
@@ -1622,7 +1673,9 @@ function Controller:paste_lanes(indices)
     if source then
       local lane=self:lane(index);local id,pad_id=lane.id,lane.pad_id
       local replacement=model.deep_copy(source);replacement.id,replacement.pad_id=id,pad_id
-      self:variation().lanes[index]=replacement
+      for slot,current in ipairs(self:variation().lanes) do
+        if current==lane then self:variation().lanes[slot]=replacement;break end
+      end
     end
   end
   self:mark_dirty(false);self.status="Lanes pasted"
@@ -1750,7 +1803,7 @@ function Controller:legato_steps(indices)
     if selected[index]then
       local next_start=starts[position+1]or(lane.step_count+1)
       local gate=math.max(100,(next_start-index)*100)
-      if lane.steps[index].gate~=gate then lane.steps[index].gate=gate;changed=changed+1 end
+      if lane.steps[index].gate~=gate or lane.steps[index].glide_extension then lane.steps[index].glide_extension=nil;lane.steps[index].gate=gate;changed=changed+1 end
     end
   end
   if changed>0 then self:mark_dirty(false)end
@@ -2430,14 +2483,14 @@ function Controller:load_selected_sample()
   local ok, path = self.host.GetUserFileNameForRead("Load sample into " .. state.sample_label(self:pad()), "", "Audio files (*.wav;*.aif;*.aiff;*.flac;*.ogg)\0*.wav;*.aif;*.aiff;*.flac;*.ogg\0All files\0*.*\0")
   if ok and path ~= "" then
     self:pad().sample = path; self:pad().name = path:match("([^/\\]+)%.[^%.]+$") or path:match("([^/\\]+)$") or self:pad().name
-    initialize_sample_envelope(self.host,self:pad(),path)
+    initialize_sample_envelope(self,self:pad(),path)
     self:mark_pad_structural(self.selected_pad); self:flush(true)
   end
 end
 
 function Controller:load_sample_path(index,path)
   if not path or path==""or not self.adapter:file_exists(path)then self.status="Sample path is missing";return false end
-  local pad=self:pad(index);pad.sample=path;pad.name=path:match("([^/\\]+)%.[^%.]+$")or path:match("([^/\\]+)$")or pad.name;initialize_sample_envelope(self.host,pad,path);self.selected_pad=index;self:mark_pad_structural(index);self:flush(true);return true
+  local pad=self:pad(index);pad.slice_group=nil;pad.sample=path;pad.name=path:match("([^/\\]+)%.[^%.]+$")or path:match("([^/\\]+)$")or pad.name;initialize_sample_envelope(self,pad,path);self.selected_pad=index;self:mark_pad_structural(index);self:flush(true);return true
 end
 
 function Controller:load_sample_paths(start_index, paths)
@@ -2451,9 +2504,10 @@ function Controller:load_sample_paths(start_index, paths)
     elseif path and path ~= "" and self.adapter:file_exists(path) then
       local index=start_index+loaded
       local pad=self:pad(index)
+      pad.slice_group=nil
       pad.sample=path
       pad.name=path:match("([^/\\]+)%.[^%.]+$") or path:match("([^/\\]+)$") or pad.name
-      initialize_sample_envelope(self.host,pad,path)
+      initialize_sample_envelope(self,pad,path)
       loaded=loaded+1
       changed_indices[#changed_indices+1]=index
     else
@@ -2578,12 +2632,12 @@ function Controller:adjust_sample_octave(delta)
 end
 function Controller:reset_pad_controls()
   local pad=self:pad();pad.default_controls={
-    envelope_mode="ahd",envelope_layout_version=2,hold=0,
+    preserve_duration=false,envelope_mode="ahd",envelope_layout_version=2,hold=0,
     filter_type="off",filter_cutoff_hz=20000,filter_resonance=0,
     drive=0,drive_character="hard",
   }
   local path=type(pad.sample)=="table" and pad.sample.path or pad.sample
-  if path and path~="" then initialize_sample_envelope(self.host,pad,path) end
+  if path and path~="" then initialize_sample_envelope(self,pad,path) end
   -- Reset is a discrete action, not a drag. Commit the neutral packet now so
   -- the next audition or sequencer note cannot retain the previous DSP state.
   self:queue_pad_controls(self.selected_pad,true);self.status="Pad controls reset"
@@ -2604,7 +2658,7 @@ end
 
 function Controller:clear_selected_sample()
   local pad=self:pad()
-  pad.sample=false
+  pad.sample=false;pad.slice_group=nil
   pad.name=string.format("Pad %03d",pad.logical_index or self.selected_pad)
   self:mark_pad_structural(self.selected_pad)
   self.status=pad.name.." cleared"
@@ -2634,9 +2688,9 @@ function Controller:clear_pads(indices)
   local working=model.deep_copy(self.rack)
   for _,index in ipairs(targets) do
     local pad=working.pads[index]
-    pad.name=string.format("Pad %03d",index);pad.sample=false;pad.color="#808080";pad.choke_group=false
+    pad.name=string.format("Pad %03d",index);pad.sample=false;pad.slice_group=nil;pad.color="#808080";pad.choke_group=false
     pad.simultaneous_play_targets={};pad.mute_targets={};pad.polyphony=16;pad.self_choke=true
-    pad.default_controls={};pad.reaper_object_refs={}
+    pad.default_controls={preserve_duration=false};pad.reaper_object_refs={}
   end
   for _,pad in ipairs(working.pads) do
     local function without_cleared(source)

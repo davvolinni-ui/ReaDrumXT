@@ -682,6 +682,10 @@ function M.validate_step(step, path)
   local cut_ok, cut_err = validate_boolean(step.cut, path .. ".cut")
   if not cut_ok then return nil, cut_err end
   if step.slide == nil then step.slide = false end
+  if step.glide_ms~=nil then
+    local ok,err=validate_number(step.glide_ms,path..".glide_ms",1,500,true)
+    if not ok then return nil,err end
+  end
   local slide_ok, slide_err = validate_boolean(step.slide, path .. ".slide")
   if not slide_ok then return nil, slide_err end
 

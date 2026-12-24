@@ -29,6 +29,20 @@ local function normalized_gain(value)
   return value == 0 and 0 or (value / 0.5) ^ 2
 end
 
+-- Old pads could preserve duration for either source of pitch independently.
+function M.duration_mode(c)
+  if c.preserve_duration~=nil then return c.preserve_duration end
+  local pad_fixed=c.timing_mode=="stretch" or c.timing_mode=="sync"
+  if pad_fixed~= (not c.piano_follow_pitch) then return nil end
+  return pad_fixed
+end
+
+function M.set_duration(c,on)
+  c.preserve_duration=on
+  c.piano_follow_pitch=nil
+  c.timing_mode=nil
+end
+
 function M.controls_from_pad(pad, output_pair, sample_slot, audible)
   local controls = pad.default_controls or {}
   local filter_types={off=0,lowpass=1,highpass=2,bandpass=3}
@@ -69,6 +83,13 @@ function M.controls_from_pad(pad, output_pair, sample_slot, audible)
     self_choke = pad.self_choke ~= false,
     choke_group = pad.choke_group,
     obey_note_offs = gate_mode,
+    decay_beats = envelope_enabled and (envelope_mode=="ahd" and controls.ahd_decay_beats or (envelope_mode=="adsr" and controls.decay_beats)) or 0,
+    protect_transient = envelope_enabled and controls.protect_transient==true,
+    envelope_v2 = envelope_enabled and controls.envelope_v2==true,
+    attack_curve = envelope_enabled and controls.attack_curve or .5,
+    decay_curve = envelope_enabled and controls.decay_curve or .5,
+    release_curve = envelope_enabled and envelope_mode=="adsr" and gate_mode and controls.release_curve or .5,
+    hold_beats = envelope_enabled and envelope_mode=="ahd" and controls.hold_beats or 0,
     output_pair = output_pair,
     minimum_velocity_gain = tonumber(controls.minimum_velocity_gain) or 0,
     -- Power-scaled controls devote most travel to short drum-safe boundary
@@ -80,6 +101,14 @@ function M.controls_from_pad(pad, output_pair, sample_slot, audible)
     sample_slot = math.max(0,math.min(15,math.floor(tonumber(sample_slot) or (((tonumber(pad.logical_index) or 1)-1)%16)))),
     reverb_send = math.max(0,math.min(1,tonumber(controls.reverb_send) or 0)),
     delay_send = math.max(0,math.min(1,tonumber(controls.delay_send) or 0)),
+    invert_polarity = controls.invert_polarity==true,
+    pad_delay_ms = math.max(0,math.min(30,tonumber(controls.pad_delay_ms) or 0)),
+    stretch_ratio = math.max(.5,math.min(2,tonumber(controls.stretch_ratio) or 1)),
+    timing_mode = controls.preserve_duration and "stretch" or controls.timing_mode, source_bpm = controls.source_bpm,
+    live_algorithm = controls.live_algorithm,
+    piano_follow_pitch = controls.preserve_duration==false or controls.piano_follow_pitch==true,
+    stretch_v2 = controls.stretch_v2==true,
+    drum_stretch = controls.drum_stretch==true,
     -- A tiny positive value represents immediate legato (one-sample retarget)
     -- while preserving 0 as a true retrigger when Legato is disabled.
     glide_seconds = controls.legato_enabled==false and 0 or math.max(0.000001,math.min(2,tonumber(controls.glide) or 0)),
