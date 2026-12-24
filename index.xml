@@ -784,6 +784,59 @@ Limits failed retries, keeps other pads loading and reports kit errors.]]></chan
         <source type="effect" file="ReaDrum/ReaDrum_SamplerBank16.jsfx">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/6372aa558398d44b4bfc6dfc9ae779e4217f5756/ReaDrum/Effects/ReaDrum_SamplerBank16.jsfx</source>
         <source type="effect" file="ReaDrum/ReaDrum_SendFX.jsfx">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/6372aa558398d44b4bfc6dfc9ae779e4217f5756/ReaDrum/Effects/ReaDrum_SendFX.jsfx</source>
       </version>
+      <version name="0.1.19" author="davvolinni-ui" time="2026-12-24T18:26:35Z">
+        <changelog><![CDATA[Record pad and mixer automation in REAPER. Shift-right-click a control to show or hide its envelope.
+Move and swap pads across banks with their envelopes. Step locks take priority over filter and drive automation.
+Adds envelope presets, tempo-synced decay, transient protection and Snap C tuning.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/ReaDrum.lua</source>
+        <source file="EULA.md">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/EULA.md</source>
+        <source file="THIRD_PARTY_NOTICES.md">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/THIRD_PARTY_NOTICES.md</source>
+        <source file="app/automation.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/automation.lua</source>
+        <source file="app/bridge.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/bridge.lua</source>
+        <source file="app/controller.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/controller.lua</source>
+        <source file="app/eula.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/eula.lua</source>
+        <source file="app/sampler.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/sampler.lua</source>
+        <source file="app/state.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/state.lua</source>
+        <source file="app/stretch.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/stretch.lua</source>
+        <source file="app/theme.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/theme.lua</source>
+        <source file="app/tuning.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/tuning.lua</source>
+        <source file="app/ui.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/ui.lua</source>
+        <source file="app/ui_scale.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/app/ui_scale.lua</source>
+        <source file="core/clipboard.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/clipboard.lua</source>
+        <source file="core/commands.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/commands.lua</source>
+        <source file="core/engine_allocator.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/engine_allocator.lua</source>
+        <source file="core/envelope.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/envelope.lua</source>
+        <source file="core/groove.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/groove.lua</source>
+        <source file="core/init.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/init.lua</source>
+        <source file="core/json.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/json.lua</source>
+        <source file="core/midi_mapping.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/midi_mapping.lua</source>
+        <source file="core/model.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/model.lua</source>
+        <source file="core/round_robin.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/round_robin.lua</source>
+        <source file="core/waveform_view.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/core/waveform_view.lua</source>
+        <source file="reaper/adapter.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/adapter.lua</source>
+        <source file="reaper/bank_automation.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/bank_automation.lua</source>
+        <source file="reaper/diagnostic_inventory.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/diagnostic_inventory.lua</source>
+        <source file="reaper/diagnostic_runner.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/diagnostic_runner.lua</source>
+        <source file="reaper/diagnostics.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/diagnostics.lua</source>
+        <source file="reaper/event_budget.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/event_budget.lua</source>
+        <source file="reaper/init.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/init.lua</source>
+        <source file="reaper/lifecycle.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/lifecycle.lua</source>
+        <source file="reaper/playback_capture.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/playback_capture.lua</source>
+        <source file="reaper/project_media.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/project_media.lua</source>
+        <source file="reaper/rs5k.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/rs5k.lua</source>
+        <source file="reaper/sampler_bank.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/sampler_bank.lua</source>
+        <source file="reaper/sampler_engine.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/sampler_engine.lua</source>
+        <source file="reaper/scheduler_oracle.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/scheduler_oracle.lua</source>
+        <source file="reaper/snapshot.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/snapshot.lua</source>
+        <source file="reaper/snapshot_v2.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/snapshot_v2.lua</source>
+        <source file="reaper/tags.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/tags.lua</source>
+        <source file="reaper/transport_map.lua">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/reaper/transport_map.lua</source>
+        <source type="effect" file="ReaDrum/ReaDrum_GainLFO.jsfx">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/Effects/ReaDrum_GainLFO.jsfx</source>
+        <source type="effect" file="ReaDrum/ReaDrum_MasterSoftClipper.jsfx">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/Effects/ReaDrum_MasterSoftClipper.jsfx</source>
+        <source type="effect" file="ReaDrum/ReaDrum_RoundRobinDispatcher.jsfx">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/Effects/ReaDrum_RoundRobinDispatcher.jsfx</source>
+        <source type="effect" file="ReaDrum/ReaDrum_SamplerBank16.jsfx">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/Effects/ReaDrum_SamplerBank16.jsfx</source>
+        <source type="effect" file="ReaDrum/ReaDrum_SendFX.jsfx">https://raw.githubusercontent.com/davvolinni-ui/ReaDrumXT/00be0e58be3e2ac974be86cf9e8090c8bd22a25d/ReaDrum/Effects/ReaDrum_SendFX.jsfx</source>
+      </version>
     </reapack>
   </category>
 </index>
