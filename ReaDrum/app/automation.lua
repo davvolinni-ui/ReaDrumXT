@@ -1,3 +1,4 @@
+-- @noindex
 local engine=require("ReaDrum.reaper.sampler_engine")
 local parameter=require("ReaDrum.reaper.bank_automation").parameter
 local sends={reverb_send="aux_a",delay_send="aux_b"}
