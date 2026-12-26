@@ -21,7 +21,7 @@ native REAPER track integration, and editable MIDI export.
 ReaDrumXT requires REAPER and ReaImGui. Optional SWS and JS_ReaScriptAPI features
 use guarded fallbacks when those extensions are unavailable.
 
-[What’s new in 0.1.19](RELEASE_NOTES_0.1.19.md)
+[What’s new in 0.1.20](RELEASE_NOTES_0.1.20.md)
 
 ## Sampler automation
 

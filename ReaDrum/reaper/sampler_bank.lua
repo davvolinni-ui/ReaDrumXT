@@ -209,7 +209,7 @@ function M.publish_controls(host, bank, slot, controls, namespace)
     clamp(finite(controls.filter_cutoff_hz or 20000,"filter_cutoff_hz"),20,20000),
     clamp(finite(controls.filter_resonance or 0,"filter_resonance"),0,1),
     clamp(finite(controls.drive or 0,"drive"),0,1),
-    integer(controls.drive_character or 0,"drive_character",0,1),
+    integer(controls.drive_character or 0,"drive_character",0,6),
   }
   -- Zero marks an in-progress packet. Readers accept only a stable positive
   -- revision, published after all controls and auxiliary fields are complete.

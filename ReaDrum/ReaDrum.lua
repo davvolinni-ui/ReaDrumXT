@@ -1,10 +1,10 @@
 -- @description ReaDrumXT - Drum Sampler and Polymetric Step Sequencer
--- @version 0.1.19
+-- @version 0.1.20
 -- @author davvolinni-ui
 -- @changelog
---   Record pad and mixer automation in REAPER. Shift-right-click a control to show or hide its envelope.
---   Move and swap pads across banks with their envelopes. Step locks take priority over filter and drive automation.
---   Adds envelope presets, tempo-synced decay, transient protection and Snap C tuning.
+--   Fix missed steps during live edits and transitions between variation events. Add Event leaves the new item deselected.
+--   Enable variation colors in Settings. Shortening an event stops new steps while samples ring out.
+--   Improve compact pad sizing, sample loading and clearing, and gain resets. Shift-click SOFT or HARD for Boost.
 -- @link
 --   Support https://forum.cockos.com/showthread.php?t=310870
 --   Repository https://github.com/davvolinni-ui/ReaDrumXT

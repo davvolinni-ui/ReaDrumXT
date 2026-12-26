@@ -354,6 +354,13 @@ local function reconcile_pad_identity(adapter,rack_id,pad_track,pad,report)
 end
 
 local function reconcile_sequencer_visibility(adapter,sequencer,report)
+  -- Live step edits cannot change MIDI that REAPER has already rendered.
+  -- Keep only the dispatcher track out of anticipative FX processing.
+  local flags=math.floor(adapter:get_track_value(sequencer,"I_PERFFLAGS") or 0)
+  if (flags & 2)==0 then
+    adapter:set_track_value(sequencer,"I_PERFFLAGS",flags | 2)
+    report.changed=true
+  end
   if adapter:get_track_string(sequencer,"P_EXT:READRUM_MIXER_VISIBILITY_INIT")~="1" then
     -- The sequencer track owns variation events and MIDI routing, so keep it in
     -- the arrange view but do not spend a mixer channel on infrastructure.
@@ -479,7 +486,13 @@ function M.reconcile(adapter, rack, options)
       end
       report.bank_tracks=bank_tracks
       report.sampler_cache,report.sampler_engine=sampler_engine.reconcile(adapter.host,sequencer,rack,options.sampler_cache,bank_tracks,options.pad_ids)
-      require("ReaDrum.reaper.bank_automation").sync(adapter.host,rack,bank_tracks,options.previous_order,retiring)
+      if options.sample_load and (adapter.host.GetPlayState()&1)~=0 then
+        -- Writing a bank's track chunk to rename parameters reloads its JSFX.
+        -- Loading and clearing leave pad order intact. Rename surviving banks at stop.
+        report.defer_bank_names=true
+      else
+        require("ReaDrum.reaper.bank_automation").sync(adapter.host,rack,bank_tracks,options.previous_order,retiring)
+      end
       for _,track in pairs(retiring) do adapter:delete_track(track) end
       report.changed=true
     else for _, pad in ipairs(rack.pads) do

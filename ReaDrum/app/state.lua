@@ -220,6 +220,8 @@ function M.new_rack(default_db)
   rack.playback_mode="continuous"
   rack.voice_policy_version=2
   rack.noteoff_policy_version=2
+  -- Only fresh racks opt in. Missing on older projects and kits means legacy.
+  rack.soft_drive_version=2
   return rack
 end
 

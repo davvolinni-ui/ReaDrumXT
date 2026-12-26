@@ -133,7 +133,7 @@ ext_midi_bus=1;
 slider68=srate;
 MOD=2147483647;MUL=48271;PPM=1000000;HUGE=pow(10,100);SAFE_INT=9007199254740991;ROOT_NOTE=69;LIVE_BASE=36;AUDITION_KEY=4095;BUDGET_FUTURE=8192;BUDGET_BLOCK_CLOCKS=8192;BUDGET_BLOCK_ONS=4096;BUDGET_OFFS=8192;BUDGET_RECON=65536;MAX_BLOCK_SAMPLES=16384;cursor=0;direction=1;last_random=-1;rng=1;scheduler_rng=1;last_play=0;was_playing=0;native_clock_valid=0;last_native_q0=0;last_reset=0;token_next=0;last_commit=-1;last_promote=-1;last_map_commit=-1;last_map_promote=-1;last_audition_request=-1;last_audition_release=-1;pending_words=0;pending_revision=0;active_words=0;active_budget_future=0;active_budget_block_ons=0;active_budget_retained=0;active_budget_block_qn_micro=0;map_pending_words=0;map_pending_revision=0;map_active_words=0;runtime_promote_latched=0;map_promote_latched=0;runtime_fault_latch=0;arrangement_gate=0;arrangement_gate_count=0;runtime_variation=1;pending_variation=0;pending_variation_q=0;last_variation_request=-1;LANES=700000;STEPS=710000;LANE_WORDS=12;STEP_WORDS=19;lane_count=0;OFFQ=4096;OFFQ_CAP=8192;OFFQ_WORDS=4;off_size=0;off_peak=0;ONQ=36864;ONQ_CAP=8192;ONQ_WORDS=12;on_size=0;on_peak=0;queue_seq=0;STAGE_OFF=1000000;STAGE_OFF_CAP=8192;STAGE_NOW=1032768;STAGE_NOW_CAP=12288;STAGE_FUTURE=1180224;STAGE_FUTURE_CAP=8192;SHADOW_LANES=1278528;SHADOW_LANE_WORDS=3;SHADOW_LANE_CAP=833;STAGE_EMIT=1281027;STAGE_EMIT_CAP=12288;stage_off_count=0;stage_now_size=0;stage_future_count=0;stage_emit_count=0;stage_owned_count=0;stage_seq=0;stage_fault=0;schedule_fault=0;memset(0,0,4096);
 MAX_GATE_PPM=16000000;
-HOT_LANES=900000;HOT_LANE_WORDS=7;BUDGET_LINKS=906000;VARS=1191000;VAR_WORDS=3;var_count=0;LANE_GROOVE=1269100;GROOVES=1270000;GROOVE_WORDS=260;
+HOT_LANES=900000;HOT_LANE_WORDS=7;BUDGET_LINKS=906000;VAR_ADVANCE=906128;VARS=1191000;VAR_WORDS=3;var_count=0;LANE_GROOVE=1269100;GROOVES=1270000;GROOVE_WORDS=260;
   PADMAP=1430000;PAD_WORDS=18;GROUPS=1433000;GROUP_WORDS=28;GROUP_CAP=32;PADGROUP=1434000;ACTIVESEQ=1434200;ACTIVENOTE=1434400;LEGATO=1434600;RRASSIGN=1435000;RRASSIGN_CAP=8192;RRASSIGN_WORDS=3;group_count=0;group_output_pad=0;group_output_pass=1;memset(ACTIVESEQ,0,128);memset(ACTIVENOTE,ROOT_NOTE,128);memset(LEGATO,0,128);memset(RRASSIGN,-1,RRASSIGN_CAP*RRASSIGN_WORDS);
 INPUT_BEND=1269000;INPUT_PAN=1269020;INPUT_SLIDE=1269040;INPUT_SHIFT=1269060;INPUT_GLIDE=1269080;i=0;loop(16,INPUT_BEND[i]=8192;INPUT_PAN[i]=1001;INPUT_SLIDE[i]=0;INPUT_SHIFT[i]=0;INPUT_GLIDE[i]=-1;i+=1;);
 // Fixed regions are separated by their full worst-case capacities. Step and
@@ -211,7 +211,7 @@ function build_scheduler()local(pos,tag,n,f,li,si,cur,step_cursor,p,g,j,b,vi,hot
   while(pos<active_words)(
     tag=400000[pos-1];n=400000[pos];f=pos+1;
     tag==1?(scheduler_rng=max(1,400000[f+1]%(MOD-1));):
-    tag==2&&n==6?(vi=var_count*VAR_WORDS;VARS[vi]=400000[f+2];VARS[vi+1]=400000[f+3];VARS[vi+2]=400000[f+4];var_count+=1;):
+    tag==2&&n==6?(vi=var_count*VAR_WORDS;VARS[vi]=400000[f+2];VARS[vi+1]=400000[f+3];VARS[vi+2]=400000[f+4];var_count+=1;VAR_ADVANCE[var_count]=0;):
     tag==8&&n>=6?(
       vi=(400000[f]-1)*GROOVE_WORDS;GROOVES[vi]=min(256,400000[f+3]);GROOVES[vi+1]=400000[f+1];GROOVES[vi+2]=400000[f+2];GROOVES[vi+3]=400000[f+4];j=0;loop(GROOVES[vi],GROOVES[vi+4+j]=400000[f+5+j];j+=1;);
     ):
@@ -221,6 +221,7 @@ function build_scheduler()local(pos,tag,n,f,li,si,cur,step_cursor,p,g,j,b,vi,hot
       cur=li;si=0;
     ):
     tag==4&&cur>=0?(
+      400000[f] && 400000[f+9]<0 ? VAR_ADVANCE[var_count]=max(VAR_ADVANCE[var_count],-400000[f+9]/960);
       STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS]=400000[f];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+1]=400000[f+1];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+2]=400000[f+2];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+3]=400000[f+4];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+4]=400000[f+5];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+5]=400000[f+6];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+6]=400000[f+7];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+7]=400000[f+8];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+8]=400000[f+9];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+9]=400000[f+10];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+10]=400000[f+11];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+11]=400000[f+12];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+12]=400000[f+13];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+13]=400000[f+3];STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+14]=n>=16?400000[f+14]:0;STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+15]=n>=19?400000[f+16]:-1;STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+16]=n>=19?400000[f+17]:-1;STEPS[(LANES[cur*LANE_WORDS+8]+si)*STEP_WORDS+17]=n>=19?400000[f+18]:-1;si+=1;step_cursor+=1;
     ):
     tag==5&&(n==15||n==16||n==17||n==18||n==21)?(
@@ -235,7 +236,7 @@ function build_scheduler()local(pos,tag,n,f,li,si,cur,step_cursor,p,g,j,b,vi,hot
     tag==255?(pos=active_words+1;);
     pos+=2+n;
   );
-  // Lane clocks are scheduled one QN ahead. Preserve that already-committed
+  // Preserve already-committed repeats and early hits in the
   // future queue during a hot edit as well as sounding-note off ownership;
   // clearing it while retaining the advanced clocks creates a one-QN dropout.
   // The edited snapshot naturally takes over as the look-ahead rolls forward.
@@ -245,7 +246,7 @@ function build_scheduler()local(pos,tag,n,f,li,si,cur,step_cursor,p,g,j,b,vi,hot
     // it. Rebase every lane at the playhead when a hot edit changes division,
     // length, or phase; otherwise the old cursor can move the next clock far
     // into the future and silence that lane until the script is restarted.
-    reset_schedule_history(1);q=native_q0;i=0;loop(lane_count,b=i*LANE_WORDS;sp=4*LANES[b+4]/LANES[b+5];LANES[b+9]=max(0,floor(q/sp)+1);i+=1;);
+    reset_groups();align_schedule_to_host(max(0,native_q0-1));
   ):hot?(schedule_fault=0;):(reset_schedule_history(1));
 );
 function load_map()local(base,n,i,c,v,ok,p,q,t,pt,pq)(base=slider40|0;n=slider41|0;ok=slider38==52445&&slider39==1&&n>=16&&n<=20000&&pending_words>0&&gmem[base]==52445&&gmem[base+1]==1&&gmem[base+2]==n&&gmem[base+3]==slider42;ok?(c=1;i=5;loop(n-4,v=gmem[base+8+i];c=(c*48271+mapword(v))%MOD;i+=1;);ok=c==slider42;);ok?(gmem[base+8+5]!=pending_revision?(ok=0;):(p=13;pt=-HUGE;pq=-HUGE;loop(gmem[base+8+11],ok?(q=gmem[base+8+p];t=gmem[base+8+p+1];(!((q==q)&&(t==t))||q<=pq||t<=pt)?ok=0:(pq=q;pt=t;p+=2;);););););ok?(i=1;loop(n,950000[i-1]=gmem[base+8+i];i+=1;);map_pending_words=n;map_pending_revision=950000[4]|0;map_promote_latched=0;):(map_pending_words=0;map_pending_revision=0;map_promote_latched=0;);ok;);
@@ -258,6 +259,9 @@ function budget_int32(v)(v==floor(v)&&v>=-2147483647&&v<=2147483647;);
 function budget_occ(window,u,count,swing)local(period,cycles,rem,shift,shortgap,extra,x)(window<=0?0:count%2==0?(x=window/(u*count);ceil(x);):(period=u*2*count;cycles=floor(window/period);rem=window-cycles*period;shift=u*abs(swing)/200000;shortgap=u*count-shift;extra=rem<=0?0:rem<=shortgap?1:2;min(SAFE_INT,cycles*2+extra);));
 function budget_pending()local(ok,pos,tag,rec_len,f,cur,active,expected,seen,step_count,lane_num,lane_den,phase,swing,lane_unit,lane_expansion,enabled,repeat_count,repeat_num,repeat_den,timing_ticks,gate_ppm,repeat_ix,spacing,delay,future,burst,retained,block_qn,recon_qn,i,p,q0,t0,q1,t1,span,ended,groove_maximum,groove_enabled,groove_count,groove_amount,groove_offset,j,margin,budget_swing)(
  ok=1;groove_maximum=0;groove_amount=0;slider45=0;slider46=0;slider47=0;slider48=0;slider49=0;slider50=0;slider51=0;slider52=0;slider53=0;
+ // The selection can change without a publication. Admit each variation
+ // independently and retain peak requirements, including when selected is empty.
+ peak_future=peak_clocks=peak_burst=peak_retained=peak_offs=peak_recon=0;
  memset(BUDGET_LINKS,0,128);
  map_pending_words<16?(ok=0;slider53=7;);
  // Runtime discontinuity recovery backs up by one audio block, not by the
@@ -275,6 +279,10 @@ function budget_pending()local(ok,pos,tag,rec_len,f,cur,active,expected,seen,ste
         memset(MAPPING_SEEN,0,128);j=0;loop(128,p=100000[f+j];!budget_int32(p)||p<0||p>127?(ok=0;slider53=7;):(MAPPING_SEEN[p]?(ok=0;slider53=7;):MAPPING_SEEN[p]=1;);j+=1;);
       );
     ):tag==2?(
+     peak_future=max(peak_future,slider46);peak_clocks=max(peak_clocks,slider47);
+     peak_burst=max(peak_burst,slider48);peak_retained=max(peak_retained,slider49);
+     peak_offs=max(peak_offs,budget_add(slider48,slider49));peak_recon=max(peak_recon,slider51);
+     slider46=slider47=slider48=slider49=slider51=0;
      groove_maximum=0;groove_amount=0;
     ):tag==8?(
      rec_len<6?(ok=0;slider53=7;):(
@@ -283,7 +291,7 @@ function budget_pending()local(ok,pos,tag,rec_len,f,cur,active,expected,seen,ste
     ):tag==3?(
      (rec_len!=9&&rec_len!=10)?(ok=0;slider53=7;):(
      cur&&seen!=expected?(ok=0;slider53=7;);
-      cur=1;step_count=100000[f+3];lane_num=100000[f+4];lane_den=100000[f+5];phase=100000[f+6];swing=100000[f+7];groove_enabled=rec_len<10?1:100000[f+9];lane_expansion=1+BUDGET_LINKS[(100000[f+2]|0)-1];expected=step_count;seen=0;active=100000[f+1]==100000[6];
+      cur=1;step_count=100000[f+3];lane_num=100000[f+4];lane_den=100000[f+5];phase=100000[f+6];swing=100000[f+7];groove_enabled=rec_len<10?1:100000[f+9];lane_expansion=1+BUDGET_LINKS[(100000[f+2]|0)-1];expected=step_count;seen=0;active=1;
      (!budget_int32(step_count)||!budget_int32(lane_num)||!budget_int32(lane_den)||!budget_int32(phase)||!budget_int32(swing)||!budget_int32(groove_enabled)||(groove_enabled!=0&&groove_enabled!=1)||step_count<1||step_count>4096||lane_num<1||lane_den<1||phase<0||phase>=step_count||abs(swing)>100000)?(ok=0;slider53=7;):active?(
       lane_unit=4*lane_num/lane_den;margin=groove_enabled?groove_maximum*max(0,min(100000,groove_amount+swing))/(960*100000)*2:0;budget_swing=groove_enabled&&groove_maximum>0?0:swing;slider47=budget_add(slider47,budget_occ(block_qn+margin,lane_unit,1,budget_swing));slider51=budget_add(slider51,budget_occ(recon_qn+margin,lane_unit,1,budget_swing));
      );
@@ -303,7 +311,9 @@ function budget_pending()local(ok,pos,tag,rec_len,f,cur,active,expected,seen,ste
    pos+=2+rec_len;
   );
  );
- slider50=budget_add(slider48,slider49);ok=ok&&ended;
+ slider50=max(peak_offs,budget_add(slider48,slider49));ok=ok&&ended;
+ slider46=max(peak_future,slider46);slider47=max(peak_clocks,slider47);
+ slider48=max(peak_burst,slider48);slider49=max(peak_retained,slider49);slider51=max(peak_recon,slider51);
  ok&&slider46>BUDGET_FUTURE?(ok=0;slider53=2;);ok&&slider47>BUDGET_BLOCK_CLOCKS?(ok=0;slider53=3;);ok&&slider48>BUDGET_BLOCK_ONS?(ok=0;slider53=4;);ok&&slider50>BUDGET_OFFS?(ok=0;slider53=5;);ok&&slider51>BUDGET_RECON?(ok=0;slider53=6;);
  slider45=ok?1:-1;ok;
 );
@@ -396,7 +406,9 @@ function live_emit(off,pad,input_note,vel,transpose)(performance_emit(off,pad,in
 // Strictly equal clock-QN ticks read the pre-batch shadow history and commit
 // together.  Active history remains untouched throughout this reconstruction.
 function stage_schedule(q0,q1)local(li,b,s,k,sp,cq,minq,found,ix,base,ok,pr,r,on,pad,note,gate,horizon,more,gactive,parent_seq,event_seq,rr_action,repeat_total)(
-  horizon=q1+1;more=1;
+  // Only a negative step offset needs advance scheduling. Reading ordinary
+  // steps just before emission lets live edits affect the upcoming beat.
+  horizon=q1+VAR_ADVANCE[runtime_variation];more=1;
   while(more&&!stage_fault)(
     found=0;minq=HUGE;li=0;
     loop(lane_count,
@@ -595,7 +607,18 @@ valid=slider1==52443&&slider2==1&&slider3==1&&slider11>=1;transport_playing=play
 disc=transport_playing&&was_playing&&play_position+0.0001<last_play;
 native_q_tolerance=2/max(1,native_samples_per_qn);host_beat_back=transport_playing&&was_playing&&native_clock_valid&&!disc&&native_q0+native_q_tolerance<last_native_q0;
 (!transport_playing&&was_playing)||disc?(stop_all_pads();reset_state(1);reset_input_performance();reset_schedule_history(1);arrangement_gate=0;arrangement_gate_count=0;);transport_start&&slider7==2?(reset_state(1);reset_schedule_history(1););(transport_start||disc||host_beat_back)?align_schedule_to_host(native_q0);was_playing=transport_playing;last_play=play_position;last_native_q0=native_q0;native_clock_valid=transport_playing;
-slider71!=last_variation_request?(last_variation_request=slider71;next_variation=slider70|0;next_variation>=1&&next_variation<=var_count?(transport_playing?request_variation(next_variation,native_q0):activate_variation(next_variation);););
+slider71!=last_variation_request?(
+  next_variation=slider70|0;
+  // A newly added variation can arrive one publication after the click.
+  // Acknowledge only when the target exists, or a newer click supersedes it.
+  next_variation>=1&&next_variation<=var_count?(
+    last_variation_request=slider71;
+    transport_playing&&slider67==1?(
+      // Manual audition follows the click without restarting the current lane clocks.
+      next_variation==runtime_variation ? pending_variation=0 : activate_variation(next_variation);
+    ):transport_playing?request_variation(next_variation,native_q0):activate_variation(next_variation);
+  ):next_variation==0?last_variation_request=slider71;
+);
 slider86!=last_audition_release?(last_audition_release=slider86;release_all(AUDITION_KEY,0););
 // The GUI may submit several hits inside one audio block. Each committed token
 // owns a ring slot, so polling never collapses rapid hits into the newest one.
@@ -610,12 +633,32 @@ last_audition_request<0?(last_audition_request=slider85|0;):slider85!=last_audit
   last_audition_request=audition_current;
 );
 gate_before=arrangement_gate;
+event_start_off=-1;
+event_switch_at_zero=0;
 while(midirecv(off,m1,m2,m3))(
   (m1&240)==144&&m3>0?capture_count((m1&15)*128+m2);
   st=m1&240;control=(m1&15)==15;
-  control&&st==192?(next_variation=(m2|0)+1;next_variation>=1&&next_variation<=var_count?(transport_playing?request_variation(next_variation,native_q0+off/native_samples_per_qn):activate_variation(next_variation););):
+  control&&st==192?(
+    next_variation=(m2|0)+1;
+    next_variation>=1&&next_variation<=var_count?(
+      !transport_playing?activate_variation(next_variation):
+      slider67>=1.5?(
+        // Arrangement selectors already have a timestamp. REAPER chases them
+        // at offset zero on seek. Keep in-block switches sample aligned.
+        variation_request_code=0;
+        variation_request_q=variation_request_boundary=native_q0+off/native_samples_per_qn;
+        next_variation==runtime_variation?(pending_variation=0;):
+        off==0?(activate_variation(next_variation);event_switch_at_zero=1;):(
+          pending_variation=next_variation;
+          // qn_sample rounds to nearest. The incoming item owns every hit
+          // that rounds to its first sample, including fractional beats.
+          pending_variation_q=native_q0+(off-.5)/native_samples_per_qn;
+        );
+      ):request_variation(next_variation,native_q0+off/native_samples_per_qn);
+    );
+  ):
   control&&m2==127&&(st==144||st==128)?(
-    st==144&&m3>0?(arrangement_gate_count+=1;):(arrangement_gate_count=max(0,arrangement_gate_count-1););
+    st==144&&m3>0?(event_start_off=off;arrangement_gate_count+=1;):(arrangement_gate_count=max(0,arrangement_gate_count-1););
     arrangement_gate=arrangement_gate_count>0;
   ):
   slider66>=0.5?(
@@ -645,7 +688,9 @@ playing=transport_playing&&(slider67>=.5&&slider67<1.5||(slider67>=1.5&&arrangem
 // in transport start, tempo changes, seeking, looping, or sample offsets.
 transport_schedule_valid=active_words>0&&tempo>0;
 block_guard=samplesblock>MAX_BLOCK_SAMPLES?1:0;
-playing&&transport_schedule_valid&&!block_guard?(q0=native_q0;q1=native_q1;qspan=q1-q0;qspan<0||qspan>64?block_guard=2:on_size>active_budget_future||off_size>active_budget_retained?block_guard=3;);
+// A previous pattern can still own releases after a switch. Let those drain
+// even when the new pattern needs fewer slots. Stage admission checks both queues.
+playing&&transport_schedule_valid&&!block_guard?(q0=native_q0;q1=native_q1;qspan=q1-q0;qspan<0||qspan>64?block_guard=2:on_size>ONQ_CAP||off_size>OFFQ_CAP?block_guard=3;);
 block_guard?(slider54=block_guard;runtime_fault_latch=max(runtime_fault_latch,block_guard););
 playing&&transport_schedule_valid&&!block_guard&&!schedule_fault?(
   slider54=0;fill_state=slider65>=0.5;
@@ -653,6 +698,14 @@ playing&&transport_schedule_valid&&!block_guard&&!schedule_fault?(
   // block and clamp a recovered boundary event to sample zero. Lane clocks are
   // already anchored to REAPER's current beat, so no earlier history is scanned.
   schedule_q0=q0;(transport_start||disc||host_beat_back)?schedule_q0=q0-(q1-q0);
+  slider67>=1.5 ? (
+    event_switch_at_zero ? schedule_q0=q0-.5/native_samples_per_qn;
+    !gate_before && event_start_off>=0 ? (
+      schedule_q0=q0+(event_start_off-.5)/native_samples_per_qn;
+      // After a rest there is no outgoing variation to schedule.
+      pending_variation && pending_variation_q<=schedule_q0+.0000001 ? activate_variation(pending_variation);
+    );
+  );
   pending_variation&&pending_variation_q<=q0+0.0000001?(activate_variation(pending_variation););
   pending_variation&&pending_variation_q>q0+0.0000001&&pending_variation_q<q1-0.0000001?(
     switch_q=pending_variation_q;switch_target=pending_variation;stage_ok=run_stage(q0,switch_q);stage_ok?(activate_variation(switch_target);stage_ok=run_stage(switch_q,q1););

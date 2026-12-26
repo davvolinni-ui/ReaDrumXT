@@ -398,6 +398,9 @@ RESTORE_LOAD=13900;
 CONTROL_STAGE=14000;
 SER_CONTROLS=15000;
 AUTO_CUT=15100;AUTO_RES=15116;AUTO_DECAY=15132;AUTO_TYPE=15148;
+// Per-voice cache: step locks can give voices on the same pad different drive.
+DRIVE_AMOUNT=15200;DRIVE_GAIN=15456;DRIVE_NORM_CACHE=15712;DRIVE_KIND=19300;
+memset(DRIVE_AMOUNT,0,MAX_VOICES);
 SAMPLE_PATH_STRING=100;
 memset(PENDING_CUTOFF,-1,16);memset(PENDING_RESONANCE,-1,16);memset(PENDING_DRIVE,-1,16);
 
@@ -507,7 +510,7 @@ function reset_controls(slot)local(c)(
   CTRL[c+26]=20000;// filter cutoff Hz
   CTRL[c+27]=0;    // filter resonance normalized 0..1
   CTRL[c+28]=0;    // independent drive amount normalized 0..1
-  CTRL[c+29]=0;    // drive character: 0 hard, 1 soft
+  CTRL[c+29]=0;    // 0 hard, 1 original soft, 2 smooth soft, 3/4 legacy boost, 5/6 boost
   STRETCH[slot]=1;
   DRUM_STRETCH[slot]=0;
   ENVELOPE_MODE[slot]=0;HOLD_SECONDS[slot]=0;memset(SHAPE+slot*5,0,5);memset(DRUM_ENV+slot*2,0,2);INVERT[slot]=0;DELAY_MS[slot]=0;
@@ -1239,9 +1242,28 @@ v=0;loop(active_voice_limit,
       );
       auto_tone=59+slot*6;
       drive=VOICE_DRIVE[v]>=0?clamp01(VOICE_DRIVE[v]):clamp01(CTRL[ctrl(slot,28)]+slider(auto_tone+2)*.01);drive>0 ? (
-        drive_boost=pow(2,drive*6);
-        CTRL[ctrl(slot,29)]>=.5 ? (
-          drive_norm=max(.000001,soft_tanh(drive_boost));sample_l=soft_tanh(sample_l*drive_boost)/drive_norm;sample_r=soft_tanh(sample_r*drive_boost)/drive_norm;
+        drive_mode=CTRL[ctrl(slot,29)];
+        DRIVE_AMOUNT[v] !== drive || DRIVE_KIND[v] !== drive_mode ? (
+          DRIVE_AMOUNT[v]=drive; DRIVE_KIND[v]=drive_mode;
+          drive_mode>=5 ? (
+            // Bring up low-level tails early while leaving zero at bypass.
+            boost_tail=(1-drive)*(1-drive);
+            drive_boost=pow(2,6*drive+4*(1-boost_tail*boost_tail));
+          ) : drive_boost=pow(2,drive*(drive_mode>=3?9:6));
+          // Match bypass at zero and the original curve and slope at 20%.
+          (drive_mode==2 || drive_mode==4 || drive_mode==6) && drive<.2 ? (
+            onset=1-5*drive;
+            drive_boost-=onset*onset;
+          );
+          DRIVE_GAIN[v]=drive_boost;
+          DRIVE_NORM_CACHE[v]=(drive_mode==0 || drive_mode==3 || drive_mode==5)?0:max(.000001,soft_tanh(drive_boost));
+        );
+        drive_boost=DRIVE_GAIN[v];drive_norm=DRIVE_NORM_CACHE[v];
+        drive_norm>0 ? (
+          drive_boost>.00001 ? (
+            sample_l=soft_tanh(sample_l*drive_boost)/drive_norm;
+            sample_r=soft_tanh(sample_r*drive_boost)/drive_norm;
+          );
         ):(
           sample_l=max(-1,min(1,sample_l*drive_boost));sample_r=max(-1,min(1,sample_r*drive_boost));
         );

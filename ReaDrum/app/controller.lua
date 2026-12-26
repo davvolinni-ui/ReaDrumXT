@@ -176,6 +176,7 @@ function Controller.new(host, project)
     pending_pad_controls = {}, structural_pad_ids = {}, structural_queue = {}, structural_queue_set = {}, sampler_cache = {},
     track_cache = false, track_cache_epoch = false, follow_variation_events = true, variation_events_dirty=true, status = "Starting" }, Controller)
   self.undo_stack,self.redo_stack={},{}
+  self:load_event_defaults(restored)
   self.engine_active_variation=self:active_variation_number()
   self:flush(true)
   -- A saved project can expose its extension state before REAPER has finished
@@ -328,6 +329,9 @@ end
 
 function Controller:follow_engine_variation_display()
   if (self.host.GetPlayState()&1)==0 then return false end
+  -- The editor owns manual selection. Only timeline playback should move
+  -- the edit target when the audio thread reports a different variation.
+  if self.rack.playback_mode~="events" then return false end
   local wanted=math.floor(tonumber(self.engine_active_variation) or 0);if wanted<1 then return false end
   local number=0
   for pattern_index,pattern in ipairs(self.rack.patterns) do
@@ -367,6 +371,74 @@ function Controller:variation_event_ids(item)
   return tag:match("^([^|]+)|([^|]+)|([^|]+)$")
 end
 
+-- Store portable RGB values. Only REAPER's item API needs native byte order.
+local event_palette={0x2380B8,0xE49043,0x48AD82,0xAC76CF,0xDF606D,0x43B6C7,0xD4B341,0x7486DD,
+  0xCB689C,0x8DB84C,0xC47550,0x558F97,0x9872ED,0xE27F86,0x38A997,0xA19A69}
+local event_shades={100,74,120,56}
+function Controller:variation_rgb(variation,number)
+  if variation.event_rgb then return variation.event_rgb end
+  local rgb=event_palette[(number-1)%16+1]
+  local scale=event_shades[1+(number-1)//16] or 100
+  if scale==100 then return rgb end
+  local function component(shift) return math.min(255,((rgb>>shift)&255)*scale//100) end
+  return (component(16)<<16)|(component(8)<<8)|component(0)
+end
+
+function Controller:event_native_color(variation,number)
+  local rgb=self.rack.color_events_by_variation and self:variation_rgb(variation,number) or event_palette[1]
+  return self.host.ColorToNative(rgb>>16,(rgb>>8)&255,rgb&255)|0x1000000
+end
+
+function Controller:update_event_colors()
+  self:mark_dirty(false,false)
+  self:refresh_variation_events()
+  self.host.UpdateArrange()
+end
+
+function Controller:load_event_defaults(restored)
+  local raw=self.host.GetExtState and self.host.GetExtState("ReaDrum5k","event_colors_v1") or ""
+  self.event_defaults={}
+  for slot,hex in (raw or ""):gmatch("(%d+):(%x%x%x%x%x%x)") do
+    self.event_defaults[tonumber(slot)]=tonumber(hex,16)
+  end
+  if restored then return end
+  self.rack.color_events_by_variation=(raw or ""):sub(1,1)=="1"
+  local slot=0
+  for _,pattern in ipairs(self.rack.patterns) do
+    for _,variation in ipairs(pattern.variations) do
+      slot=slot+1
+      variation.event_rgb=self.event_defaults[slot]
+    end
+  end
+end
+
+function Controller:save_event_defaults()
+  if not self.host.SetExtState then return end
+  local parts={self.rack.color_events_by_variation and "1" or "0"}
+  for i=1,64 do
+    if self.event_defaults[i] then parts[#parts+1]=string.format("%d:%06X",i,self.event_defaults[i]) end
+  end
+  self.host.SetExtState("ReaDrum5k","event_colors_v1",table.concat(parts,","),true)
+end
+
+function Controller:reset_event_colors()
+  self.event_defaults={}
+  for _,pattern in ipairs(self.rack.patterns) do
+    for _,variation in ipairs(pattern.variations) do variation.event_rgb=nil end
+  end
+  self:save_event_defaults()
+  self:update_event_colors()
+end
+
+function Controller:set_event_color(variation,rgb)
+  local slot=self:variation_number(self:pattern().id,variation.id)
+  if not slot then return end
+  self.event_defaults[slot]=rgb
+  variation.event_rgb=rgb
+  self:save_event_defaults()
+  self:update_event_colors()
+end
+
 function Controller:refresh_variation_events()
   if not self.host.CountMediaItems then return end
   local refreshed,stale=0,0
@@ -390,7 +462,7 @@ function Controller:refresh_variation_events()
         local _,current_name=self.host.GetSetMediaItemTakeInfo_String(take,"P_NAME","",false)
         if current_name~=wanted_name then self.host.GetSetMediaItemTakeInfo_String(take,"P_NAME",wanted_name,true);changed=true end
         if self.host.ColorToNative then
-          local wanted_color=self.host.ColorToNative(35,128,184)|0x1000000
+          local wanted_color=self:event_native_color(variation,number)
           if self.host.GetMediaItemInfo_Value(item,"I_CUSTOMCOLOR")~=wanted_color then self.host.SetMediaItemInfo_Value(item,"I_CUSTOMCOLOR",wanted_color);changed=true end
         end
         if was_stale=="1" then
@@ -416,7 +488,10 @@ function Controller:refresh_variation_events()
 end
 
 function Controller:poll_variation_event_selection(force)
-  if not self.host.CountSelectedMediaItems or self.host.CountSelectedMediaItems(self.project)~=1 then return false end
+  if not self.host.CountSelectedMediaItems or self.host.CountSelectedMediaItems(self.project)~=1 then
+    self.followed_item=nil
+    return false
+  end
   local item=self.host.GetSelectedMediaItem(self.project,0)
   if not force and item==self.followed_item then return false end
   local rack_id,pattern_id,variation_id=self:variation_event_ids(item)
@@ -448,10 +523,6 @@ function Controller:reassign_selected_variation_event()
     local item=self.host.GetSelectedMediaItem(self.project,index)
     local rack_id=self:variation_event_ids(item)
     if rack_id==self.rack.id then items[#items+1]=item end
-  end
-  if #items==0 and self.followed_item and (not self.host.ValidatePtr2 or self.host.ValidatePtr2(self.project,self.followed_item,"MediaItem*")) then
-    local rack_id=self:variation_event_ids(self.followed_item)
-    if rack_id==self.rack.id then items[1]=self.followed_item end
   end
   if #items==0 then return false end
   local reference=self.rack.id.."|"..self:pattern().id.."|"..self:variation().id
@@ -1067,6 +1138,12 @@ function Controller:poll_sampler_loads(limit)
   for bank_index in pairs(banks) do if not self:find_track("bank",tostring(bank_index)) then complete=false;break end end
   if complete then for output_id in pairs(outputs) do if not self:find_track("output",output_id) then complete=false;break end end end
   if self.sampler_rebuild_required then complete=false;self.sampler_rebuild_required=nil end
+  if self.defer_bank_names and complete and (self.host.GetPlayState()&1)==0 then
+    local workers={}
+    for index in pairs(banks) do workers[index+1]=self:find_track("bank",tostring(index)) end
+    require("ReaDrum.reaper.bank_automation").sync(self.host,self.rack,workers,self.bank_pad_order,{})
+    self.defer_bank_names=nil
+  end
   if not complete then
     self.sampler_cache={};self.bank_tracks={};self:invalidate_track_cache()
     local report=lifecycle.reconcile(self.adapter,self.rack,{engine="sampler_bank",sampler_cache={},undo_label="ReaDrum: restore deleted engine tracks"})
@@ -1178,9 +1255,12 @@ function Controller:flush(force,options)
   local ok, failure = xpcall(function()
     if force then model.assert_valid(self.rack) end
     if self.structural_dirty then
-      self:reset_dispatcher_schedule()
+      -- Loading or clearing samples leaves pad identities intact. A global
+      -- reset here would flush note-offs for every sounding pad.
+      if not options.sample_load then self:reset_dispatcher_schedule() end
       local filter=next(self.structural_pad_ids or {}) and self.structural_pad_ids or nil
-      local report=lifecycle.reconcile(self.adapter,self.rack,{engine="sampler_bank",sampler_cache=self.sampler_cache,pad_ids=filter,delete_empty_tracks=options.delete_empty_tracks==true,undo_label=options.undo_label,previous_order=self.bank_pad_order})
+      local report=lifecycle.reconcile(self.adapter,self.rack,{engine="sampler_bank",sampler_cache=self.sampler_cache,pad_ids=filter,delete_empty_tracks=options.delete_empty_tracks==true,undo_label=options.undo_label,previous_order=self.bank_pad_order,sample_load=options.sample_load})
+      self.defer_bank_names=report.defer_bank_names
       self.bank_pad_order={}
       for i,pad in ipairs(self.rack.pads) do self.bank_pad_order[i]=pad.id end
       self.sampler_cache=report.sampler_cache or self.sampler_cache
@@ -1257,7 +1337,9 @@ end
 
 function Controller:request_engine_variation()
   local track=self:find_track("sequencer");if not track then return end
-  local fx=self:dispatcher(track);local target=self:active_variation_number();self.variation_request_token=((self.variation_request_token or 0)%16777214)+1
+  local fx=self:dispatcher(track);local target=self:active_variation_number()
+  local token=self.variation_request_token or self.host.TrackFX_GetParam(track,fx,70) or 0
+  self.variation_request_token=math.floor(token)%16777214+1
   if (self.host.GetPlayState()&1)==0 then self.engine_active_variation=target end
   update_dispatcher(self.host,track,function()
     self.host.TrackFX_SetParam(track,fx,69,target)
@@ -1283,9 +1365,10 @@ function Controller:create_variation_event()
     self.host.GetSetMediaItemTakeInfo_String(take,"P_NAME","ReaDrumXT  •  "..self:variation().name,true)
     self.host.GetSetMediaItemInfo_String(item,"P_EXT:READRUM_VARIATION",self.rack.id.."|"..self:pattern().id.."|"..self:variation().id,true)
     self.host.SetMediaItemInfo_Value(item,"B_LOOPSRC",1)
-    if self.host.ColorToNative then self.host.SetMediaItemInfo_Value(item,"I_CUSTOMCOLOR",self.host.ColorToNative(35,128,184)|0x1000000) end
+    if self.host.ColorToNative then self.host.SetMediaItemInfo_Value(item,"I_CUSTOMCOLOR",self:event_native_color(self:variation(),self:active_variation_number())) end
     for index=0,self.host.CountMediaItems(self.project)-1 do self.host.SetMediaItemSelected(self.host.GetMediaItem(self.project,index),false) end
-    self.host.SetMediaItemSelected(item,true);self.host.UpdateItemInProject(item)
+    self.followed_item=nil
+    self.host.UpdateItemInProject(item)
   end,debug.traceback)
   self.host.PreventUIRefresh(-1);self.host.Undo_EndBlock2(self.project,"ReaDrum: create variation event",ok and -1 or 0);self.host.UpdateArrange()
   if not ok then self.status="Variation event error: "..tostring(failure);return end
@@ -1464,7 +1547,9 @@ function Controller:add_pattern(duplicate)
   local source = duplicate and self:pattern() or nil
   local name = source and (source.name .. " Copy") or ("Pattern " .. (#self.rack.patterns + 1))
   local pattern = state.new_pattern(self.rack.pads, name, source, "readrum_p" .. os.time() .. "_" .. (#self.rack.patterns + 1))
-  self.rack.patterns[#self.rack.patterns + 1] = pattern;self.variation_events_dirty=true; self:select_pattern(#self.rack.patterns); self:flush(true)
+  self.rack.patterns[#self.rack.patterns + 1] = pattern
+  for _,v in ipairs(pattern.variations) do v.event_rgb=self.event_defaults[self:variation_number(pattern.id,v.id)] end
+  self.variation_events_dirty=true; self:select_pattern(#self.rack.patterns); self:flush(true)
 end
 
 function Controller:delete_pattern()
@@ -1479,6 +1564,8 @@ function Controller:add_variation(duplicate)
   local source = duplicate and self:variation() or nil
   local name = source and (source.name .. " Copy") or ("Variation " .. (#pattern.variations + 1))
   pattern.variations[#pattern.variations + 1] = state.new_variation(self.rack.pads, name, source, "readrum_v" .. os.time() .. "_" .. total)
+  local added=pattern.variations[#pattern.variations]
+  added.event_rgb=self.event_defaults[self:variation_number(pattern.id,added.id)]
   self.variation_events_dirty=true
   self:mark_dirty(false)
   self:select_variation(#pattern.variations)
@@ -2484,13 +2571,13 @@ function Controller:load_selected_sample()
   if ok and path ~= "" then
     self:pad().sample = path; self:pad().name = path:match("([^/\\]+)%.[^%.]+$") or path:match("([^/\\]+)$") or self:pad().name
     initialize_sample_envelope(self,self:pad(),path)
-    self:mark_pad_structural(self.selected_pad); self:flush(true)
+    self:mark_pad_structural(self.selected_pad); self:flush(true,{sample_load=true})
   end
 end
 
 function Controller:load_sample_path(index,path)
   if not path or path==""or not self.adapter:file_exists(path)then self.status="Sample path is missing";return false end
-  local pad=self:pad(index);pad.slice_group=nil;pad.sample=path;pad.name=path:match("([^/\\]+)%.[^%.]+$")or path:match("([^/\\]+)$")or pad.name;initialize_sample_envelope(self,pad,path);self.selected_pad=index;self:mark_pad_structural(index);self:flush(true);return true
+  local pad=self:pad(index);pad.slice_group=nil;pad.sample=path;pad.name=path:match("([^/\\]+)%.[^%.]+$")or path:match("([^/\\]+)$")or pad.name;initialize_sample_envelope(self,pad,path);self.selected_pad=index;self:mark_pad_structural(index);self:flush(true,{sample_load=true});return true
 end
 
 function Controller:load_sample_paths(start_index, paths)
@@ -2520,7 +2607,7 @@ function Controller:load_sample_paths(start_index, paths)
     for _,index in ipairs(changed_indices) do self.structural_pad_ids[self:pad(index).id]=true end
     self:mark_dirty(true)
     self.status=string.format("Loading %d samples as one batch",loaded)
-    local ok,failure=self:flush(true,{undo_label=string.format("ReaDrum: load %d samples",loaded)})
+    local ok,failure=self:flush(true,{sample_load=true,undo_label=string.format("ReaDrum: load %d samples",loaded)})
     if not ok then
       self.rack=before;self.structural_pad_ids={};self.dirty=false;self.structural_dirty=false;self.publish_dirty=false
       self:invalidate_track_cache()
@@ -2659,10 +2746,11 @@ end
 function Controller:clear_selected_sample()
   local pad=self:pad()
   pad.sample=false;pad.slice_group=nil
+  pad.default_controls.volume=state.fader_volume(state.default_fader_db(self.host))
   pad.name=string.format("Pad %03d",pad.logical_index or self.selected_pad)
   self:mark_pad_structural(self.selected_pad)
   self.status=pad.name.." cleared"
-  self:flush(true)
+  self:flush(true,{sample_load=true})
 end
 
 function Controller:clear_pads(indices)
@@ -2686,11 +2774,12 @@ function Controller:clear_pads(indices)
   self.structural_queue=queued
 
   local working=model.deep_copy(self.rack)
+  local cleared_volume=state.fader_volume(state.default_fader_db(self.host))
   for _,index in ipairs(targets) do
     local pad=working.pads[index]
     pad.name=string.format("Pad %03d",index);pad.sample=false;pad.slice_group=nil;pad.color="#808080";pad.choke_group=false
     pad.simultaneous_play_targets={};pad.mute_targets={};pad.polyphony=16;pad.self_choke=true
-    pad.default_controls={preserve_duration=false};pad.reaper_object_refs={}
+    pad.default_controls={preserve_duration=false,volume=cleared_volume};pad.reaper_object_refs={}
   end
   for _,pad in ipairs(working.pads) do
     local function without_cleared(source)
@@ -2721,7 +2810,7 @@ function Controller:clear_pads(indices)
   local valid,error_message=model.validate_rack(working)
   if not valid then self.status="Clear pads rejected: "..tostring(error_message);return false end
   self.rack=working;self.structural_pad_ids=ids;self:mark_dirty(true)
-  local ok,failure=self:flush(true,{delete_empty_tracks=true,undo_label="ReaDrum: clear pads"})
+  local ok,failure=self:flush(true,{sample_load=true,delete_empty_tracks=true,undo_label="ReaDrum: clear pads"})
   if not ok then self.status="Clear pads failed: "..tostring(failure);return false end
   self.status=#targets==#self.rack.pads and "All pads cleared" or string.format("%d pad%s cleared",#targets,#targets==1 and "" or "s")
   return true

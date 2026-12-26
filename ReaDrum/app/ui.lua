@@ -1567,10 +1567,11 @@ function UI:sync_grid_scroll(source)
   else r.ImGui_SetScrollX(c,self.grid_scroll_x or 0) end
 end
 
-function UI:theme_swatch(id,color,tooltip,active)
-  local r,c=self.host,self.ctx;local width,height=38,23;local x,y=r.ImGui_GetCursorScreenPos(c)
+function UI:theme_swatch(id,color,tooltip,active,size)
+  local r,c=self.host,self.ctx;local width,height=size or 38,size or 23;local x,y=r.ImGui_GetCursorScreenPos(c)
   r.ImGui_PushStyleColor(c,r.ImGui_Col_Text(),0x00000000);r.ImGui_PushStyleColor(c,r.ImGui_Col_Button(),0x00000000);r.ImGui_PushStyleColor(c,r.ImGui_Col_ButtonHovered(),0x00000000);r.ImGui_PushStyleColor(c,r.ImGui_Col_ButtonActive(),0x00000000)
-  local clicked=r.ImGui_Button(c,id,width,height);r.ImGui_PopStyleColor(c,4)
+  local clicked=r.ImGui_Button(c,id,width,size and 25 or height);r.ImGui_PopStyleColor(c,4)
+  if size then y=y+(25-height)/2 end
   local draw=r.ImGui_GetWindowDrawList(c);r.ImGui_DrawList_AddRectFilled(draw,x+2,y+3,x+width+2,y+height+3,0x0000004C,5);r.ImGui_DrawList_AddRectFilled(draw,x,y,x+width,y+height,color,5)
   local outline=theme.luminance(color)>=128 and 0x303030D0 or 0xE0E0E0B0;r.ImGui_DrawList_AddRect(draw,x,y,x+width,y+height,outline,5,0,active and 2 or 1)
   if active then r.ImGui_DrawList_AddCircleFilled(draw,x+width-6,y+6,3,outline)end
@@ -1946,6 +1947,10 @@ function UI:top_toolbar()
           if changed then self.tooltips_enabled=value;if r.SetExtState then r.SetExtState("ReaDrum5k","show_tooltips",value and "1" or "0",true)end end
           changed,value=r.ImGui_Checkbox(c,"Apply pad colors to REAPER tracks",self.track_colors_enabled==true)
           if changed then self.track_colors_enabled=value;app:set_pad_track_color_sync(value)end
+          changed,value=r.ImGui_Checkbox(c,"Color events by variation",app.rack.color_events_by_variation==true)
+          if changed then app.rack.color_events_by_variation=value;app:save_event_defaults();app:update_event_colors() end
+          if r.ImGui_Button(c,"Reset all variation colors",0,25) then app:reset_event_colors() end
+          self:tooltip("Restore the default palette for this rack and new projects. Keeps the color setting unchanged.")
           changed,value=r.ImGui_Checkbox(c,"Audition pads while editing",self.audition_enabled~=false)
           if changed then self.audition_enabled=value;app.audition_notes=value;if r.SetExtState then r.SetExtState("ReaDrum5k","audition_while_editing",value and "1" or "0",true)end end
           changed,value=r.ImGui_Checkbox(c,"Show envelope on waveform",self.show_adsr_on_waveform==true)
@@ -2025,10 +2030,31 @@ function UI:info_panel(height)
     r.ImGui_Separator(c)
     if self.info_tab=="variations" then
       r.ImGui_TextDisabled(c,"VARIATIONS")
+      local colored=app.rack.color_events_by_variation
+      local offset=colored and (app:active_variation_number()-app.variation_index) or 0
       for index,variation in ipairs(app:pattern().variations) do
         local selected=index==app.variation_index;local variation_lane=app:lane(app.selected_pad,variation)
-        local label=string.format("%d   %-13s  %2d  1/%d##variationrow%d",index,variation.name:sub(1,13),variation_lane.step_count,variation_lane.division_den,index)
-        if self:button(label,210,25,selected and C.selected or C.panel2) then app:select_variation(index) end
+        if colored then
+          local rgba=(app:variation_rgb(variation,offset+index)<<8)|255
+          local popup="##event_picker_"..variation.id
+          if self:theme_swatch("##event_color_"..variation.id,rgba,"Click to edit event color. Right-click to reset.",false,20) then
+            self.event_color_draft=rgba
+            r.ImGui_OpenPopup(c,popup)
+          end
+          if r.ImGui_IsItemClicked(c,1) then app:set_event_color(variation,nil) end
+          if r.ImGui_BeginPopup(c,popup) then
+            r.ImGui_Text(c,variation.name)
+            local edited,value=r.ImGui_ColorEdit3(c,"##event_rgb",self.event_color_draft>>8)
+            if edited then self.event_color_draft=(value<<8)|255 end
+            if r.ImGui_Button(c,"Apply",80,25) then app:set_event_color(variation,self.event_color_draft>>8);r.ImGui_CloseCurrentPopup(c) end
+            r.ImGui_SameLine(c)
+            if r.ImGui_Button(c,"Cancel",80,25) then r.ImGui_CloseCurrentPopup(c) end
+            r.ImGui_EndPopup(c)
+          end
+          r.ImGui_SameLine(c,0,5)
+        end
+        local label=string.format(colored and "%d %-12s %2d 1/%d##variationrow%d" or "%d   %-13s  %2d  1/%d##variationrow%d",index,variation.name:sub(1,colored and 12 or 13),variation_lane.step_count,variation_lane.division_den,index)
+        if self:button(label,colored and 185 or 210,25,selected and C.selected or C.panel2) then app:select_variation(index) end
       end
       r.ImGui_SetCursorPosX(c,r.ImGui_GetCursorPosX(c)+10)
       if self:icon_button("##newvariation","plus","New variation",34,28,false,nil,false,true) then app:add_variation(false) end
@@ -3565,39 +3591,61 @@ function UI:editable_pad_wave(path,controls,avail,height,id,after_wave)
     self:envelope_value_row(path,controls,avail,id=="##quick_pad_waveform" and "quick_env" or "large_env")
 end
 
+local function playback_knob_size(r,c)
+  -- All four knobs share a width. Changing a label must not resize the row.
+  local soft=r.ImGui_CalcTextSize(c,"SOFT")
+  local hard=r.ImGui_CalcTextSize(c,"HARD")
+  local release=r.ImGui_CalcTextSize(c,"GREL")
+  return math.max(32,soft,hard,release)
+end
+
 function UI:pads()
   local r,c,app=self.host,self.ctx,self.app
   self.pad_rects={}
   local first=(app.rack.selected_bank-1)*16+1
   local avail,avail_height=r.ImGui_GetContentRegionAvail(c)
-  -- The compact waveform is optional vertical content. Drop it completely
-  -- before squeezing the pad grid, then let the grid and controls reflow using
-  -- the full remaining panel height.
-  -- Preserve both control rows as height contracts. The waveform is the first
-  -- optional region to collapse, so sound-shaping knobs remain reachable.
+  -- Give the grid all free height. Collapse waveform, second row, then
+  -- first row before letting pads go below their preferred height.
   local grid_only=self.main_view=="sampler"
-  local show_quick_wave=not grid_only and avail_height>=500
-  local quick_wave_height=show_quick_wave and math.max(90,math.min(120,avail_height-400)) or 0
-  local top_height=avail_height-(show_quick_wave and quick_wave_height+8 or 0)
-  local controls_reserve=66
+  local _,line=r.ImGui_CalcTextSize(c,"GAIN")
   local layout_gap=3
+  local grid_target=4*60+10
+  local both_rows=38+playback_knob_size(r,c)+2*line+24
+  local compact=not grid_only and avail_height<grid_target+both_rows
+  local pads_only=compact and avail_height<grid_target+70
+  local controls_reserve=(grid_only or pads_only) and 0 or (compact and 70 or both_rows)
+  local wave_room=avail_height-grid_target-controls_reserve-8
+  local show_quick_wave=not grid_only and wave_room>=90
+  local quick_wave_height=show_quick_wave and math.min(120,wave_room) or 0
+  local top_height=avail_height-(show_quick_wave and quick_wave_height+8 or 0)
   local bank_width=34
   -- Account for the bank-to-grid gap and the three inter-pad gaps exactly.
   -- The previous fixed 54 px allowance left an unintended strip on the right.
-  local pad_width=math.max(54,(avail-bank_width-layout_gap-layout_gap*3)/4)
-  local pad_height=math.max(42,math.min(62,math.floor((top_height-controls_reserve)/4)))
-  if grid_only then pad_height=math.max(42,math.floor((avail_height-10)/4)) end
+  local pad_width=math.max(54,(avail-bank_width-12)/4)
+  local pad_height=math.max(line+6,math.floor((top_height-controls_reserve-10)/4))
   local pad_grid_height=pad_height*4+layout_gap*3
-  local bank_height=math.max(18,(pad_grid_height-layout_gap*7)/8)
+  local bank_space=pad_grid_height
+  local paired=(bank_space-layout_gap*7)/8<line+4
+  local bank_rows=paired and 4 or 8
+  local bank_height=(bank_space-layout_gap*(bank_rows-1))/bank_rows
+  local bank_button_width=paired and (bank_width-3)/2 or bank_width
   r.ImGui_BeginGroup(c)
-  for bank=1,8 do if self:button(string.char(64+bank).."##inspectorbank",bank_width,bank_height,bank==app.rack.selected_bank and C.selected or nil) then self:select_bank(bank) end;automation.bank_menu(self,bank) end
+  if paired then r.ImGui_PushStyleVar(c,r.ImGui_StyleVar_FramePadding(),1,1) end
+  for bank=1,8 do
+    if paired and bank%2==0 then r.ImGui_SameLine(c) end
+    if self:button(string.char(64+bank).."##inspectorbank",bank_button_width,bank_height,bank==app.rack.selected_bank and C.selected or nil) then self:select_bank(bank) end
+    automation.bank_menu(self,bank)
+  end
+  if paired then r.ImGui_PopStyleVar(c) end
   r.ImGui_EndGroup(c);r.ImGui_SameLine(c);r.ImGui_BeginGroup(c)
   for row=0,3 do
     for col=0,3 do
       if col>0 then r.ImGui_SameLine(c) end
       local index=first+(3-row)*4+col; local pad=app:pad(index)
       local chosen=self.selected_pads[index]
-      local label=string.format("%s\n%s##pad%d",note_name(app:pad_midi_note(index)),(pad.sample and pad.name or "Empty"):sub(1,12),index)
+      local note=note_name(app:pad_midi_note(index))
+      local name=(pad.sample and pad.name or "Empty"):sub(1,12)
+      local label=(pad_height>=2*line+4 and note.."\n"..name or (pad.sample and name or note)).."##pad"..index
       local border=pad.sample~=false and pad_color(index,pad) or C.border
       local clicked=self:pad_button(label,pad_width,pad_height,border,index==app.selected_pad or chosen,self:pad_triggered(index))
       local sample_path=type(pad.sample)=="table" and pad.sample.path or pad.sample
@@ -3606,9 +3654,10 @@ function UI:pads()
     end
   end
   r.ImGui_EndGroup(c);self:finish_pad_drag()
-  if grid_only then return end
+  if grid_only or pads_only then return end
   r.ImGui_Separator(c)
   self:pad_sound_row()
+  if compact then return end
   local pad=app:pad()
   local path=type(pad.sample)=="table" and pad.sample.path or pad.sample
   if show_quick_wave then
@@ -3811,6 +3860,23 @@ function UI:wave_pad_knobs(width)
   r.ImGui_Separator(c)
 end
 
+local BOOST_AMBER=0xFFB338FF
+function UI:drive_label(controls,clicked,multi)
+  self:tooltip("Click to switch SOFT / HARD. Shift-click for quiet samples.\n"..
+    (controls.drive_boost and (controls.drive_boost_version==2 and "Boost on: up to +60 dB" or "Boost on: up to +54 dB") or "Boost off: up to +36 dB"))
+  if not clicked then return end
+  local _,shift=self:key_modifiers()
+  local key,value="drive_character",controls.drive_character=="soft" and "hard" or "soft"
+  if shift then key,value="drive_boost",not controls.drive_boost end
+  local changes={[key]=value}
+  if shift and value then changes.drive_boost_version=2 end
+  if multi then self:apply_selected_pad_controls(changes,true)
+  else
+    for k,v in pairs(changes) do controls[k]=v end
+    self:queue_live_pad_controls()
+  end
+end
+
 function UI:pad_playback_row(wave)
   if wave then self.host.ImGui_BeginGroup(self.ctx) end
   local r,c,app=self.host,self.ctx,self.app
@@ -3819,11 +3885,7 @@ function UI:pad_playback_row(wave)
      local playback_gap=3
      -- Reserve the complete knob row inside the scrollbar-adjusted content
      -- width. Compress the playback tabs, not the knobs or their vertical position.
-     local function label_width(text)
-       -- Only the width belongs in layout arithmetic, not extra API returns.
-       return tonumber((r.ImGui_CalcTextSize(c,text))) or 0
-     end
-     local engine_knob_size=math.max(32,label_width("GREL"),label_width("RES"),label_width(controls.drive_character=="soft" and "SOFT" or "HARD"),label_width(FILTER_LABELS[filter_type_index(controls.filter_type)+1]))
+     local engine_knob_size=playback_knob_size(r,c)
      local playback_width=r.ImGui_GetContentRegionAvail(c)
      if self.main_view=="sampler" and playback_width>=400 then engine_knob_size=math.max(38,engine_knob_size) end
      local playback_tab_scale=math.min(1,math.max(.1,(playback_width-2-4*engine_knob_size-15-8-3*playback_gap)/198))
@@ -3917,14 +3979,15 @@ function UI:pad_playback_row(wave)
       if index>1 then r.ImGui_SameLine(c,0,5) end
       local inactive_release=item.id=="gate_release" and (not gate_mode or envelope_enabled and envelope_mode=="adsr")
       r.ImGui_BeginDisabled(c,inactive_release)
-      local did,next_value,label_clicked=self:knob("##quick_engine_"..item.id,item.label,item.value,item.default,knob_size,{minimum=item.min,maximum=item.max,wheel_step=item.step,formatter=item.format,label_clickable=item.label_clickable,label_color=item.label_clickable and C.playhead or nil})
+      local label_color=item.id=="drive" and controls.drive_boost and BOOST_AMBER or (item.label_clickable and C.playhead or nil)
+      local did,next_value,label_clicked=self:knob("##quick_engine_"..item.id,item.label,item.value,item.default,knob_size,{minimum=item.min,maximum=item.max,wheel_step=item.step,formatter=item.format,label_clickable=item.label_clickable,label_color=label_color})
       r.ImGui_EndDisabled(c)
       if did then self:apply_selected_pad_control_edit(function(target_controls) item.store(target_controls,next_value) end,true) end
       if item.id=="filter_cutoff" and label_clicked then
         local next_type=(filter_type_index(controls.filter_type)+1)%#FILTER_TYPES
         self:apply_selected_pad_controls({filter_type=FILTER_TYPES[next_type+1]},true)
-      elseif item.id=="drive" and label_clicked then
-        self:apply_selected_pad_controls({drive_character=controls.drive_character=="soft" and "hard" or "soft"},true)
+      elseif item.id=="drive" then
+        self:drive_label(controls,label_clicked,true)
       end
   end
 end
@@ -4630,9 +4693,10 @@ function UI:instrument_sampler(width,height)
     }
     for i,f in ipairs(filter_controls) do
       if i>1 then r.ImGui_SameLine(c) end
+      if f[2]=="drive" and controls.drive_boost then f[5].label_color=BOOST_AMBER end
       local did,next_value,label_clicked=self:knob("##instrument_"..f[2],f[1],f[3],f[4],56,f[5])
       if did then f[6](next_value);self:queue_live_pad_controls() end
-      if f[2]=="drive" and label_clicked then controls.drive_character=controls.drive_character=="soft" and "hard" or "soft";self:queue_live_pad_controls() end
+      if f[2]=="drive" then self:drive_label(controls,label_clicked,false) end
     end
     r.ImGui_Separator(c)
     r.ImGui_Text(c,"PAD GROUPS")
@@ -4771,7 +4835,10 @@ function UI:instrument_sampler_docked(width,height)
       elseif r.ImGui_IsItemHovered(c) and r.ImGui_IsMouseClicked and r.ImGui_IsMouseClicked(c,1) then value=field[3];changed=true end
       if changed then field[7](value);self:queue_live_pad_controls() end
       if i==4 then
-        if r.ImGui_Button(c,field[1].."##docked_drive_character",32,18) then controls.drive_character=controls.drive_character=="soft" and "hard" or "soft";self:queue_live_pad_controls() end
+        if controls.drive_boost then r.ImGui_PushStyleColor(c,r.ImGui_Col_Text(),BOOST_AMBER) end
+        local clicked=r.ImGui_Button(c,field[1].."##docked_drive_character",32,18)
+        if controls.drive_boost then r.ImGui_PopStyleColor(c) end
+        self:drive_label(controls,clicked,false)
       else
         local label_width=r.ImGui_CalcTextSize(c,field[1]);r.ImGui_SetCursorPosX(c,r.ImGui_GetCursorPosX(c)+math.max(0,(32-label_width)/2));r.ImGui_TextDisabled(c,field[1])
       end

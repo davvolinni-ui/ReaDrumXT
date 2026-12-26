@@ -43,10 +43,14 @@ function M.set_duration(c,on)
   c.timing_mode=nil
 end
 
-function M.controls_from_pad(pad, output_pair, sample_slot, audible)
+function M.controls_from_pad(pad, output_pair, sample_slot, audible, soft_drive_version)
   local controls = pad.default_controls or {}
   local filter_types={off=0,lowpass=1,highpass=2,bandpass=3}
-  local drive_characters={hard=0,clean=0,soft=1}
+  local drive_mode=controls.drive_character=="soft" and (soft_drive_version==2 and 2 or 1) or 0
+  if controls.drive_boost==true then
+    local hard=controls.drive_boost_version==2 and 5 or 3
+    drive_mode=drive_mode==0 and hard or hard+1
+  end
   local gate_mode = controls.playback_mode == "gate"
   local envelope_enabled = controls.envelope_enabled == true or controls.envelope_enabled == 1
   local envelope_mode = controls.envelope_mode == "ahd" and "ahd" or "adsr"
@@ -119,7 +123,7 @@ function M.controls_from_pad(pad, output_pair, sample_slot, audible)
     filter_cutoff_hz = math.max(20,math.min(20000,tonumber(controls.filter_cutoff_hz) or 20000)),
     filter_resonance = math.max(0,math.min(1,tonumber(controls.filter_resonance) or 0)),
     drive = math.max(0,math.min(1,tonumber(controls.drive) or 0)),
-    drive_character = drive_characters[controls.drive_character] or 0,
+    drive_character = drive_mode,
   }
 end
 
@@ -324,7 +328,7 @@ function M.reconcile(host, track, rack, previous, bank_tracks, pad_ids)
       local entry=next_cache[pad.id]
       if ensured[location.bank].bound then entry.needs_load=true;entry.ready=false end
       local audible=pad.muted~=true and(not any_solo or pad.soloed==true)
-      entry.controls=M.controls_from_pad(pad,pair,entry.slot-1,audible)
+      entry.controls=M.controls_from_pad(pad,pair,entry.slot-1,audible,rack.soft_drive_version)
       bank.publish_controls(host,location.bank-1,location.slot-1,entry.controls,namespace)
       report.controls = report.controls + 1
       local retry=(entry.load_failed or entry.retry_at) and (not pad_ids or pad_ids[pad.id])
@@ -468,7 +472,7 @@ local function pad_publication(rack,pad,cache_entry,audible)
     for _,candidate in ipairs(rack.pads or {}) do if candidate.sample~=false and candidate.sample~=nil and candidate.soloed==true then any_solo=true;break end end
     audible=pad.muted~=true and(not any_solo or pad.soloed==true)
   end
-  return bank_index,slot_index,namespace,M.controls_from_pad(pad,output_pair,sample_slot,audible)
+  return bank_index,slot_index,namespace,M.controls_from_pad(pad,output_pair,sample_slot,audible,rack.soft_drive_version)
 end
 
 -- A live drag only changes the small gmem control packet. Structural loading
